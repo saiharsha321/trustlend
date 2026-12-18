@@ -1,5 +1,8 @@
 import {
+  boolean,
+  doublePrecision,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
@@ -11,6 +14,31 @@ import {
 } from "drizzle-orm/pg-core";
 
 export const userRole = pgEnum("user_role", ["borrower", "lender", "admin", "auditor"]);
+export const loanStatus = pgEnum("loan_status", [
+  "APPLIED",
+  "RISK_SCORED",
+  "APPROVED",
+  "REJECTED",
+  "DISBURSED",
+  "REPAYING",
+  "CLOSED",
+]);
+export const repaymentStatus = pgEnum("repayment_status", ["PENDING", "PAID", "OVERDUE"]);
+
+export type RiskFactor = {
+  feature: string;
+  label: string;
+  contribution: number;
+  direction: "increases_risk" | "reduces_risk";
+  explanation: string;
+};
+
+export type RiskExplanation = {
+  probabilityOfDefault: number;
+  modelVersion: string;
+  topFactors: RiskFactor[];
+  flags: string[];
+};
 
 export const users = pgTable(
   "users",
@@ -22,6 +50,7 @@ export const users = pgTable(
     role: userRole("role").notNull(),
     did: varchar("did", { length: 80 }).notNull().unique(),
     identityCredential: text("identity_credential").notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [uniqueIndex("users_email_unique").on(table.email)],
@@ -46,15 +75,69 @@ export const authRateLimits = pgTable(
   (table) => [index("auth_rate_limits_updated_at_idx").on(table.updatedAt)],
 );
 
-export const loans = pgTable("loans", {
+export const loanProducts = pgTable("loan_products", {
   id: uuid("id").defaultRandom().primaryKey(),
-  borrowerId: uuid("borrower_id").notNull().references(() => users.id),
-  amount: integer("amount").notNull(),
-  tenureMonths: integer("tenure_months").notNull(),
-  purpose: varchar("purpose", { length: 500 }).notNull(),
-  status: varchar("status", { length: 24 }).notNull().default("SUBMITTED"),
+  name: varchar("name", { length: 120 }).notNull(),
+  minAmount: integer("min_amount").notNull(),
+  maxAmount: integer("max_amount").notNull(),
+  minTenureMonths: integer("min_tenure_months").notNull(),
+  maxTenureMonths: integer("max_tenure_months").notNull(),
+  annualRateBps: integer("annual_rate_bps").notNull(),
+  active: boolean("active").default(true).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const loans = pgTable(
+  "loans",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    borrowerId: uuid("borrower_id").notNull().references(() => users.id),
+    productId: uuid("product_id").notNull().references(() => loanProducts.id),
+    amount: integer("amount").notNull(),
+    tenureMonths: integer("tenure_months").notNull(),
+    purpose: varchar("purpose", { length: 500 }).notNull(),
+    monthlyIncome: integer("monthly_income").notNull(),
+    existingEmiDebt: integer("existing_emi_debt").notNull().default(0),
+    onTimeRepaymentRatio: doublePrecision("on_time_repayment_ratio").notNull().default(0.95),
+    employmentYears: doublePrecision("employment_years").notNull().default(1),
+    priorDefaults: integer("prior_defaults").notNull().default(0),
+    status: loanStatus("status").notNull().default("APPLIED"),
+    riskScore: integer("risk_score"),
+    riskBand: varchar("risk_band", { length: 16 }),
+    riskExplanation: jsonb("risk_explanation").$type<RiskExplanation>(),
+    decisionBy: uuid("decision_by").references(() => users.id),
+    decisionReason: text("decision_reason"),
+    annualRateBps: integer("annual_rate_bps").notNull(),
+    emiAmount: integer("emi_amount").notNull().default(0),
+    outstandingPrincipal: integer("outstanding_principal").notNull().default(0),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    disbursedAt: timestamp("disbursed_at", { withTimezone: true }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("loans_borrower_idx").on(table.borrowerId),
+    index("loans_status_idx").on(table.status),
+  ],
+);
+
+export const repayments = pgTable(
+  "repayments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    loanId: uuid("loan_id").notNull().references(() => loans.id, { onDelete: "cascade" }),
+    installmentNo: integer("installment_no").notNull(),
+    amount: integer("amount").notNull(),
+    principalPart: integer("principal_part").notNull().default(0),
+    interestPart: integer("interest_part").notNull().default(0),
+    status: repaymentStatus("status").notNull().default("PENDING"),
+    dueDate: timestamp("due_date", { withTimezone: true }),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("repayments_loan_idx").on(table.loanId)],
+);
 
 export const loanDocuments = pgTable("loan_documents", {
   id: uuid("id").defaultRandom().primaryKey(),

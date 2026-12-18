@@ -37,13 +37,16 @@ export async function POST(request: Request) {
       });
     }
     const [user] = await getDb()
-      .select({ id: users.id, role: users.role, passwordHash: users.passwordHash })
+      .select({ id: users.id, role: users.role, passwordHash: users.passwordHash, isActive: users.isActive })
       .from(users)
       .where(eq(users.email, parsed.data.email))
       .limit(1);
 
     if (!user || !(await compare(parsed.data.password, user.passwordHash))) {
       return jsonError("Email or password is incorrect.", 401);
+    }
+    if (!user.isActive) {
+      return jsonError("This demo account has been deactivated by an administrator.", 403);
     }
 
     await createSession(user.id);
