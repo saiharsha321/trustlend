@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { ArrowRight, BadgeCheck, Landmark, ShieldCheck, WalletCards } from "lucide-react";
 
@@ -16,7 +15,6 @@ const DEMO_ACCOUNTS = [
 ] as const;
 
 export function AuthForm({ mode, initialRole = "borrower" }: { mode: AuthMode; initialRole?: PublicRole }) {
-  const router = useRouter();
   const [role, setRole] = useState<PublicRole>(initialRole);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -40,13 +38,12 @@ export function AuthForm({ mode, initialRole = "borrower" }: { mode: AuthMode; i
       const result = await response.json() as { error?: string; redirectTo?: string };
       if (!response.ok) {
         setError(result.error ?? "We couldn't complete that request. Please try again.");
+        setPending(false);
         return;
       }
-      router.replace(result.redirectTo ?? "/");
-      router.refresh();
+      window.location.assign(result.redirectTo ?? "/");
     } catch {
       setError("We couldn't connect. Check your internet connection and try again.");
-    } finally {
       setPending(false);
     }
   }

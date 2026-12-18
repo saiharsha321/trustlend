@@ -10,7 +10,9 @@ export async function consumeRateLimit(scope: string, identifier: string, maximu
   const expiredBefore = new Date(now.getTime() - 24 * 60 * 60 * 1000);
   const keyHash = createHash("sha256").update(`${scope}\0${identifier}`).digest("hex");
   const database = getDb();
-  await database.delete(authRateLimits).where(lt(authRateLimits.updatedAt, expiredBefore));
+  if (Math.random() < 0.05) {
+    await database.delete(authRateLimits).where(lt(authRateLimits.updatedAt, expiredBefore));
+  }
   const [record] = await database
     .insert(authRateLimits)
     .values({ keyHash, windowStartedAt: now, attempts: 1, updatedAt: now })
