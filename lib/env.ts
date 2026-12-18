@@ -43,9 +43,16 @@ export function getGoogleOAuthConfig() {
 export function getSmtpConfig() {
   const host = z.string().min(1, "SMTP_HOST is required").parse(process.env.SMTP_HOST);
   const port = z.coerce.number().int().min(1).max(65535).parse(process.env.SMTP_PORT ?? "587");
-  const user = z.string().min(1, "SMTP_USER is required").parse(process.env.SMTP_USER);
-  const pass = z.string().min(1, "SMTP_PASS is required").parse(process.env.SMTP_PASS);
-  const from = z.string().min(3, "SMTP_FROM is required").parse(process.env.SMTP_FROM ?? user);
+  const user = z.string().min(1, "SMTP_USER or SMTP_USERNAME is required").parse(process.env.SMTP_USER || process.env.SMTP_USERNAME);
+  const pass = z.string().min(1, "SMTP_PASS or SMTP_PASSWORD is required").parse(process.env.SMTP_PASS || process.env.SMTP_PASSWORD);
+  const rawFrom =
+    process.env.SMTP_FROM ||
+    (process.env.SMTP_FROM_EMAIL
+      ? process.env.SMTP_FROM_NAME
+        ? `${process.env.SMTP_FROM_NAME} <${process.env.SMTP_FROM_EMAIL}>`
+        : process.env.SMTP_FROM_EMAIL
+      : user);
+  const from = z.string().min(3, "SMTP_FROM or SMTP_FROM_EMAIL is required").parse(rawFrom);
   return { host, port, secure: port === 465, user, pass, from };
 }
 
