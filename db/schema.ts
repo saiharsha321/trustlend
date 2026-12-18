@@ -24,6 +24,7 @@ export const loanStatus = pgEnum("loan_status", [
   "CLOSED",
 ]);
 export const repaymentStatus = pgEnum("repayment_status", ["PENDING", "PAID", "OVERDUE"]);
+export const documentKind = pgEnum("document_kind", ["LOAN_AGREEMENT", "INCOME_PROOF", "OTHER"]);
 
 export type RiskFactor = {
   feature: string;
@@ -143,9 +144,20 @@ export const loanDocuments = pgTable("loan_documents", {
   id: uuid("id").defaultRandom().primaryKey(),
   loanId: uuid("loan_id").references(() => loans.id, { onDelete: "cascade" }),
   uploadedBy: uuid("uploaded_by").notNull().references(() => users.id),
+  kind: documentKind("kind").notNull().default("OTHER"),
   cid: varchar("cid", { length: 200 }).notNull(),
+  sha256: varchar("sha256", { length: 64 }).notNull(),
+  storageBackend: varchar("storage_backend", { length: 24 }).notNull().default("local-cas"),
   fileName: varchar("file_name", { length: 255 }).notNull(),
   mediaType: varchar("media_type", { length: 100 }).notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const casBlobs = pgTable("cas_blobs", {
+  cid: varchar("cid", { length: 200 }).primaryKey(),
+  sha256: varchar("sha256", { length: 64 }).notNull(),
+  contentBase64: text("content_base64").notNull(),
   sizeBytes: integer("size_bytes").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });

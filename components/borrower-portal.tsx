@@ -61,6 +61,7 @@ export function BorrowerPortal({
   // Document upload state
   const [uploading, setUploading] = useState(false);
   const [uploadNotice, setUploadNotice] = useState("");
+  const [verifiedDocs, setVerifiedDocs] = useState<Record<string, boolean>>({});
 
   // Action feedback
   const [actionMessage, setActionMessage] = useState("");
@@ -592,17 +593,35 @@ export function BorrowerPortal({
                           key={doc.id}
                           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs"
                         >
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <FileText size={15} />
-                            <span>{doc.fileName}</span>
+                            <strong>{doc.fileName}</strong>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">
+                              {doc.storageBackend === "ipfs-pinata" ? "IPFS via Pinata" : "IPFS-equivalent test store"}
+                            </span>
                             <code className="text-slate-500">{doc.cid.slice(0, 18)}…</code>
                           </div>
-                          <a
-                            href={`/api/documents/${encodeURIComponent(doc.cid)}`}
-                            className="text-blue-700 font-bold hover:underline"
-                          >
-                            Download & verify hash
-                          </a>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              className="text-emerald-700 font-bold hover:underline"
+                              onClick={async () => {
+                                const res = await fetch(`/api/documents/${encodeURIComponent(doc.cid)}?verify=1`);
+                                if (res.ok) {
+                                  const d = await res.json();
+                                  setVerifiedDocs((prev) => ({ ...prev, [doc.cid]: Boolean(d.integrityVerified) }));
+                                }
+                              }}
+                            >
+                              {verifiedDocs[doc.cid] ? "Integrity verified ✓" : "Verify integrity"}
+                            </button>
+                            <a
+                              href={`/api/documents/${encodeURIComponent(doc.cid)}`}
+                              className="text-blue-700 font-bold hover:underline"
+                            >
+                              Download
+                            </a>
+                          </div>
                         </div>
                       ))}
                     </div>

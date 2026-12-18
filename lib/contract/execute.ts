@@ -1,5 +1,5 @@
 import { asc, eq } from "drizzle-orm";
-import { loans, repayments } from "@/db/schema";
+import { loanProducts, loans, repayments, users } from "@/db/schema";
 import { getDb } from "@/lib/db";
 import {
   ContractRevertError,
@@ -9,6 +9,7 @@ import {
   type ContractActor,
 } from "@/lib/contract/loanContract";
 import { appendLedgerEvent } from "@/lib/ledger";
+import { generateLoanAgreementBytes, storeDocumentBytes } from "@/lib/storage/documents";
 
 async function recordRejection(
   loanId: string,
@@ -70,6 +71,42 @@ export async function executeContractDecision(
         },
         tx,
       );
+
+      if (result.nextStatus === "APPROVED") {
+        const [borrower] = await tx
+          .select({ fullName: users.fullName, did: users.did })
+          .from(users)
+          .where(eq(users.id, loan.borrowerId))
+          .limit(1);
+        const [product] = await tx
+          .select({ name: loanProducts.name })
+          .from(loanProducts)
+          .where(eq(loanProducts.id, loan.productId))
+          .limit(1);
+
+        const agreementBytes = generateLoanAgreementBytes({
+          loanId,
+          borrowerName: borrower?.fullName ?? "Demo Borrower",
+          borrowerDid: borrower?.did ?? "did:trustlend:demo",
+          productName: product?.name ?? "Demo Loan",
+          amount: loan.amount,
+          annualRateBps: loan.annualRateBps,
+          tenureMonths: loan.tenureMonths,
+          emiAmount: loan.emiAmount,
+          approvedAt: now,
+        });
+
+        await storeDocumentBytes({
+          loanId,
+          uploadedBy: actor.id,
+          actorRole: actor.role,
+          kind: "LOAN_AGREEMENT",
+          fileName: `loan-agreement-${loanId.slice(0, 8)}.txt`,
+          mediaType: "text/plain",
+          bytes: agreementBytes,
+          executor: tx,
+        });
+      }
 
       return updated;
     });

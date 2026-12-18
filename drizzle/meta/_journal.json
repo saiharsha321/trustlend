@@ -22,6 +22,13 @@
       "when": 1797598360140,
       "tag": "0002_charming_jack_murdock",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797598998682,
+      "tag": "0003_misty_longshot",
+      "breakpoints": true
     }
   ]
 }
