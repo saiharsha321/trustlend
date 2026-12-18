@@ -149,3 +149,21 @@ export const loanDocuments = pgTable("loan_documents", {
   sizeBytes: integer("size_bytes").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const ledgerEvents = pgTable(
+  "ledger_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    seq: integer("seq").notNull().unique(),
+    loanId: uuid("loan_id").references(() => loans.id, { onDelete: "restrict" }),
+    eventType: varchar("event_type", { length: 64 }).notNull(),
+    actorId: uuid("actor_id").references(() => users.id),
+    actorRole: varchar("actor_role", { length: 24 }),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    payloadHash: varchar("payload_hash", { length: 64 }).notNull(),
+    prevHash: varchar("prev_hash", { length: 64 }).notNull(),
+    hash: varchar("hash", { length: 64 }).notNull().unique(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("ledger_events_loan_idx").on(table.loanId)],
+);

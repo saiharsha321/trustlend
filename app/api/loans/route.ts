@@ -5,6 +5,7 @@ import { getCurrentSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { buildAmortizationSchedule, calculateEmi } from "@/lib/finance";
 import { hasSameOrigin, jsonError } from "@/lib/http";
+import { appendLedgerEvent } from "@/lib/ledger";
 import { scoreLoan } from "@/lib/ml/score";
 
 const createLoanSchema = z.object({
@@ -209,6 +210,40 @@ export async function POST(request: Request) {
         status: "PENDING" as const,
         dueDate: new Date(now + item.installmentNo * 30 * 24 * 60 * 60 * 1000),
       })),
+    );
+
+    await appendLedgerEvent(
+      {
+        loanId: loan.id,
+        eventType: "LOAN_APPLIED",
+        actorId: session.user.id,
+        actorRole: session.user.role,
+        payload: {
+          loanId: loan.id,
+          productId: product.id,
+          amount: data.amount,
+          tenureMonths: data.tenureMonths,
+          annualRateBps: product.annualRateBps,
+        },
+      },
+      tx,
+    );
+
+    await appendLedgerEvent(
+      {
+        loanId: loan.id,
+        eventType: "RISK_SCORED",
+        actorId: session.user.id,
+        actorRole: "system",
+        payload: {
+          loanId: loan.id,
+          riskScore: scored.trustScore,
+          riskBand: scored.riskBand,
+          probabilityOfDefault: scored.probabilityOfDefault,
+          modelVersion: scored.explanation.modelVersion,
+        },
+      },
+      tx,
     );
 
     return loan;

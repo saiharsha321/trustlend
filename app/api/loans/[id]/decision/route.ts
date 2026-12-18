@@ -4,6 +4,7 @@ import { loans } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { hasSameOrigin, jsonError } from "@/lib/http";
+import { appendLedgerEvent } from "@/lib/ledger";
 
 const decisionSchema = z.object({
   decision: z.enum(["APPROVED", "REJECTED"]),
@@ -40,17 +41,35 @@ export async function POST(request: Request, context: RouteContext<"/api/loans/[
   }
 
   const now = new Date();
-  const [updated] = await db
-    .update(loans)
-    .set({
-      status: parsed.data.decision,
-      decisionBy: session.user.id,
-      decisionReason: parsed.data.reason,
-      approvedAt: parsed.data.decision === "APPROVED" ? now : null,
-      updatedAt: now,
-    })
-    .where(eq(loans.id, id))
-    .returning();
+  const updated = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(loans)
+      .set({
+        status: parsed.data.decision,
+        decisionBy: session.user.id,
+        decisionReason: parsed.data.reason,
+        approvedAt: parsed.data.decision === "APPROVED" ? now : null,
+        updatedAt: now,
+      })
+      .where(eq(loans.id, id))
+      .returning();
+
+    await appendLedgerEvent(
+      {
+        loanId: id,
+        eventType: "DECISION",
+        actorId: session.user.id,
+        actorRole: session.user.role,
+        payload: {
+          loanId: id,
+          decision: parsed.data.decision,
+          reason: parsed.data.reason,
+        },
+      },
+      tx,
+    );
+    return row;
+  });
 
   return Response.json({ loan: updated });
 }

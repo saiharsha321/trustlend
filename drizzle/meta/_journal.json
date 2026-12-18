@@ -15,6 +15,13 @@
       "when": 1797597847002,
       "tag": "0001_chunky_thing",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797598360140,
+      "tag": "0002_charming_jack_murdock",
+      "breakpoints": true
     }
   ]
 }

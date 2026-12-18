@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createSession, createDid, issueIdentityCredential, portalPath } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { hasSameOrigin, isUniqueViolation, jsonError } from "@/lib/http";
+import { appendLedgerEvent } from "@/lib/ledger";
 import { consumeRateLimit, getClientAddress } from "@/lib/rate-limit";
 import { users } from "@/db/schema";
 
@@ -47,14 +48,25 @@ export async function POST(request: Request) {
     const id = randomUUID();
     const credential = await issueIdentityCredential({ id, fullName, role, did });
     const passwordHash = await hash(password, 12);
-    await getDb().insert(users).values({
-      id,
-      fullName,
-      email,
-      passwordHash,
-      role,
-      did,
-      identityCredential: credential,
+    await getDb().transaction(async (tx) => {
+      await tx.insert(users).values({
+        id,
+        fullName,
+        email,
+        passwordHash,
+        role,
+        did,
+        identityCredential: credential,
+      });
+      await appendLedgerEvent(
+        {
+          eventType: "IDENTITY_REGISTERED",
+          actorId: id,
+          actorRole: role,
+          payload: { userId: id, did, role },
+        },
+        tx,
+      );
     });
     try {
       await createSession(id);
