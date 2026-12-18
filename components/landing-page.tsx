@@ -28,38 +28,38 @@ const journey = [
   {
     number: "02",
     label: "Tell the business story",
-    title: "Shape a request around real working needs.",
+    title: "Shape a request around working capital needs.",
     description:
-      "The demo application walks through amount, purpose, tenure, and business context. Nothing is sent to a real lender.",
+      "The borrower application validates amount, tenure, product, and synthetic financial inputs, then persists the loan in PostgreSQL.",
     icon: FileCheck2,
-    status: "Application UI demo",
+    status: "Persisted in PostgreSQL",
   },
   {
     number: "03",
     label: "Make the reasoning visible",
-    title: "See the signals—not just a number.",
+    title: "See the ML signals—not just a number.",
     description:
-      "The sample risk view explains what could influence a review. Its score is illustrative, not a trained credit model.",
+      "A trained logistic-regression model (scikit-learn -> TypeScript inference) computes a 300–900 TrustScore and top 3 risk factors.",
     icon: Sparkles,
-    status: "Illustrative only",
+    status: "Trained ML model (synthetic)",
   },
   {
     number: "04",
     label: "Bring both sides together",
     title: "A lender reviews the request with context.",
     description:
-      "The lender portal demonstrates a review and decision flow. Decisions are prototype state, not offers or approvals.",
+      "Lenders inspect the ML score, top factors, and documents, then record an approval or rejection with a mandatory reason.",
     icon: Landmark,
-    status: "Review UI demo",
+    status: "Persisted lender workflow",
   },
   {
     number: "05",
-    label: "Keep a clearer thread",
+    label: "Keep a verifiable thread",
     title: "Follow the journey from one step to the next.",
     description:
-      "Signed demo identity and optional IPFS document storage are wired in. The ledger and contract screens are simulations.",
+      "Signed demo identity, Pinata IPFS / local CAS documents, smart-contract state transitions, and a SHA-256 hash-linked ledger.",
     icon: Waypoints,
-    status: "Mixed: configured + demo",
+    status: "Verified in PostgreSQL",
   },
 ];
 
@@ -67,7 +67,7 @@ const advantages = [
   {
     icon: Eye,
     title: "Clarity at every handoff",
-    description: "The concept surfaces the next step and frames review around visible context; its score remains illustrative.",
+    description: "Every portal surfaces real loan status, TrustScore explanation, repayment progress, and contract/ledger alerts.",
   },
   {
     icon: ShieldCheck,
@@ -82,7 +82,7 @@ const advantages = [
   {
     icon: LockKeyhole,
     title: "Careful with real documents",
-    description: "Optional uploads can be pinned to IPFS when configured. IPFS is not private by default—use demo files only.",
+    description: "Uploads pin to IPFS via Pinata or fall back to a CIDv1 local content-addressed store—use synthetic demo files only.",
   },
 ];
 
@@ -90,38 +90,38 @@ const trustLayers = [
   {
     icon: Waypoints,
     label: "01 / DECENTRALIZED EVIDENCE",
-    title: "Files can live on IPFS. The database does not.",
-    status: "Optional Pinata integration",
+    title: "Content-addressed storage on IPFS or local CAS.",
+    status: "Pinata IPFS + CIDv1 local CAS",
     statusType: "available",
     description:
-      "When configured, Pinata pins uploaded files to content-addressed IPFS and the app stores their CID and metadata in hosted PostgreSQL. A CID helps identify changed content; it does not make a file private.",
+      "When configured, Pinata pins uploaded files and auto-generated agreements to IPFS; otherwise a real CIDv1 (sha2-256) local content-addressed store in PostgreSQL is used with role-based access control.",
   },
   {
     icon: FileCheck2,
     label: "02 / HASH-BASED TAMPER DETECTION",
-    title: "Give every evidence file a verifiable fingerprint.",
-    status: "Concept — not wired to uploads",
-    statusType: "planned",
+    title: "Every event and file has a verifiable fingerprint.",
+    status: "Implemented + Auditor UI",
+    statusType: "available",
     description:
-      "A future audit flow can compute a SHA-256 digest at upload, anchor it in an append-only record, then hash the file again during review. A mismatch flags altered bytes; a match does not prove the evidence itself is truthful.",
+      "Uploads compute a SHA-256 digest anchored in the append-only ledger (DOCUMENT_STORED) and re-verified on retrieval. Auditors can verify the full chain or simulate in-memory tampering.",
   },
   {
     icon: Landmark,
     label: "03 / SMART CONTRACT RAILS",
-    title: "Make lifecycle rules explicit and inspectable.",
-    status: "Demo screen — no contract deployed",
-    statusType: "planned",
+    title: "Deterministic lifecycle rules and guards.",
+    status: "TypeScript engine + Solidity reference",
+    statusType: "available",
     description:
-      "A contract could enforce agreed state transitions—such as submitted, approved, and repaid—and emit verifiable events. The current contract and ledger panels are simulations; no funds move on-chain.",
+      "A deterministic TypeScript state machine enforces approval, disbursement, and reducing-balance repayments in PostgreSQL transactions, mirrored by contracts/LoanLifecycle.sol (Hardhat tested).",
   },
   {
     icon: Sparkles,
     label: "04 / AI + ML SCORING",
-    title: "Explain the signals behind a risk estimate.",
-    status: "Illustrative score — no trained model",
-    statusType: "planned",
+    title: "Explainable risk scoring on synthetic data.",
+    status: "Trained logistic regression",
+    statusType: "available",
     description:
-      "The intended experience pairs a risk estimate with understandable contributing factors for human lender review. Scores and factor bars in this prototype are sample UI, not model output or a credit decision.",
+      "Trained on 2,000 synthetic rows without protected attributes (ROC-AUC 0.822). Pure TypeScript inference outputs a 300–900 TrustScore, risk band, and top 3 contributing factors.",
   },
 ];
 
@@ -165,7 +165,7 @@ export function LandingPage() {
               </div>
               <div className="story-hero-note">
                 <span className="note-mark"><Sparkles size={15} /></span>
-                <span><strong>A working prototype, not a loan offer.</strong><small>Scores, decisions, ledger, and contract views are illustrative.</small></span>
+                <span><strong>A hackathon prototype, not a real lender.</strong><small>All money and loans are simulated demo INR using synthetic data.</small></span>
               </div>
             </div>
 
@@ -316,7 +316,7 @@ export function LandingPage() {
               <article className="portal-choice lender-choice">
                 <div className="portal-choice-top"><span className="portal-choice-icon"><Landmark size={21} /></span><span className="choice-label">FOR LENDERS</span></div>
                 <h3>Review with context.<br />Decide with care.</h3>
-                <p>Explore a structured sample review flow. Lender registration is invitation-only; demo decisions are not persisted or sent to applicants.</p>
+                <p>Explore a structured review queue with real ML risk explanations, mandatory decision reasons, and simulated disbursement.</p>
                 <Link className="portal-choice-link" href="/signup?role=lender">Enter as a lender <ArrowRight size={17} /></Link>
                 <span className="portal-decoration lender-decoration" aria-hidden="true">02</span>
               </article>
@@ -347,7 +347,7 @@ export function LandingPage() {
             <span className="story-brand-mark"><ShieldCheck size={18} /></span>
             <span>Trust<span className="brand-accent">Lend</span></span>
           </Link>
-          <p>TrustLend is a hackathon prototype. Sample scores, applications, decisions, ledger records, and contracts are illustrative—not financial advice, an offer, or a real credit assessment.</p>
+          <p>TrustLend is a FinChain Forge 2K26 hackathon prototype. All loans, money, and identities use synthetic data and simulated demo INR—not financial advice, an offer, or a real credit assessment.</p>
           <a href="#story-main" className="back-to-top">Back to top ↑</a>
         </div>
       </footer>

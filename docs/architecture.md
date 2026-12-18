@@ -1,47 +1,38 @@
 # Architecture
 
-TrustLend is a Next.js web application with server-rendered, role-protected portals and API route handlers. Its data model is PostgreSQL-first; optional evidence files can be pinned to IPFS. The current score, lender decisions, ledger, and smart-contract screens are demonstrations rather than live financial services.
+TrustLend is a Next.js App Router application deployed on Vercel serverless, backed by Supabase PostgreSQL (via Drizzle ORM), with a trained ML scoring module, deterministic smart-contract engine, hash-linked append-only ledger, and IPFS / CIDv1 local CAS document storage.
 
-For the full technology map, component inventory, and Mermaid diagrams, see the [architecture diagrams](../.github/modernize/assessment/engines/facts/architecture-diagram.md).
+## System & loan data flow
 
-## Request flow
+```mermaid
+flowchart LR
+  U["User (Borrower / Lender / Admin / Auditor)"] -->|Session Cookie + Role Guard| API["Next.js App Router APIs"]
+  API -->|HS256 JWT| ID["Demo Identity (jose)"]
+  API -->|Synthetic Features| ML["ML Scoring Engine (lib/ml/score.ts)"]
+  ML -->|model.json| API
+  API -->|State Transitions & Guards| SC["Smart-Contract Engine (lib/contract/)"]
+  SC -->|TX: loans + repayments| DB[("Supabase PostgreSQL")]
+  SC -->|TX: append + lock| LEDGER[("ledger_events (SHA-256 chain + trigger)")]
+  API -->|Upload / Agreement| DOC["Storage Service (lib/storage/)"]
+  DOC -->|If configured| PINATA["Pinata IPFS"]
+  DOC -->|Fallback CIDv1| CAS[("cas_blobs (local-cas)")]
+  DOC -->|DOCUMENT_STORED| LEDGER
+```
 
-1. A visitor opens the public homepage, signs in, or registers as a borrower or invited lender.
-2. Auth route handlers validate requests, apply rate limits, verify credentials, and create or revoke database-backed sessions.
-3. Protected pages and APIs look up the session and enforce the user's role on the server. The proxy performs only a fast cookie-presence redirect.
-4. The dashboard reads and writes some prototype state in the browser. Loan applications and lender decisions are not persisted by the current UI.
-5. Authenticated document routes can pin supported files through Pinata when configured. PostgreSQL stores the CID and file metadata.
+## Request & lifecycle flow
+
+1. **Auth & Identity:** `POST /api/auth/register` creates a bcrypt-hashed user, issues an HS256 demo identity credential (`jose`), and records `IDENTITY_REGISTERED` in `ledger_events`. Protected pages use `requireRole()` server-side; `proxy.ts` performs an early cookie-presence redirect.
+2. **Application & ML Scoring:** `POST /api/loans` validates inputs against active `loan_products`, calculates reducing-balance EMI and amortization schedule, runs `scoreLoan()` (pure TypeScript logistic regression from `lib/ml/model.json`), persists `RISK_SCORED`, and appends `LOAN_APPLIED` + `RISK_SCORED` to the ledger.
+3. **Smart-Contract Decisions, Disbursement & Repayment:** `POST /api/loans/[id]/decision`, `/disburse`, and `/repay` execute inside PostgreSQL transactions with row locks (`FOR UPDATE`), calling `lib/contract/loanContract.ts`. Valid transitions update `loans`/`repayments` and append `DECISION`, `CONTRACT_DISBURSED`, `CONTRACT_REPAYMENT`, or `LOAN_CLOSED`. Guard violations record `CONTRACT_REJECTED_ACTION` with the error code.
+4. **Documents & Integrity:** On approval, an agreement is generated and stored via Pinata IPFS or CIDv1 `local-cas` (`cas_blobs`), recording `DOCUMENT_STORED` (CID + SHA-256). `GET /api/documents/[cid]` enforces role/loan ACL and verifies SHA-256 against both `loan_documents` and `ledger_events`.
+5. **Audit & Tamper Detection:** `GET /api/ledger/verify` recomputes every `payload_hash`, `prev_hash`, and `hash` from genesis (`seq = 0`). A PostgreSQL `BEFORE UPDATE OR DELETE` trigger blocks mutations on `ledger_events`. `POST /api/ledger/verify` simulates tampering on an in-memory clone for auditor demonstrations without altering persisted rows.
 
 ## Data boundaries
 
 | Data | Location | Boundary |
 | --- | --- | --- |
-| Accounts, password hashes, sessions, rate limits | Supabase PostgreSQL | Hosted relational database; accessed server-side through Drizzle |
-| Loan and document metadata | Supabase PostgreSQL | Schema exists; the dashboard loan workflow is not fully backed by APIs |
-| Optional uploaded file content | IPFS through Pinata | Content-addressed, not private; uploads require explicit configuration |
-| Session token | Browser cookie | HTTP-only, SameSite=Lax, Secure in production |
-| Identity signing key and service credentials | Deployment environment | Server-only; never expose through `NEXT_PUBLIC_` variables |
-| Risk score, ledger, contract state | Demo UI | Sample values only; not a model output or on-chain record |
-
-## Trust and integrity boundaries
-
-- A CID identifies content in IPFS; it is not an access-control mechanism.
-- Document retrieval requires authentication and checks borrower ownership, but lender, admin, and auditor access is currently based on knowing the CID; lender-to-loan authorization is not implemented.
-- The application does not currently hash uploaded evidence and compare it against an immutable record. The auditor view's pass/fail behavior is simulated.
-- A future evidence-integrity workflow could hash a file at intake, anchor the digest in an append-only record, and re-hash it during review. A matching digest confirms byte-level consistency only; it does not prove that the original evidence is truthful.
-- No production AI/ML model or deployed smart contract is connected to the app.
-
-## Deployment notes
-
-- Configure the Supabase transaction-pooler URI as `DATABASE_URL`; the PostgreSQL client disables prepared statements for transaction-pooler compatibility.
-- Run reviewed Drizzle migrations as a controlled deployment step.
-- Configure Pinata and staff-provisioning values only in a server-side secret store.
-- Use a trusted reverse proxy that sets `x-real-ip` for IP-based rate limiting.
-
-## Main implementation areas
-
-- `app/` - public, login, signup, role portal, and API routes
-- `components/` - authentication, story homepage, and dashboard UI
-- `lib/` - authentication, role guards, database access, rate limiting, and HTTP helpers
-- `db/` and `drizzle/` - PostgreSQL schema and versioned migrations
-- `scripts/` - staff account provisioning
+| Accounts, sessions, rate limits, products, loans, repayments | Supabase PostgreSQL | Accessed server-side via Drizzle ORM |
+| Hash-linked audit trail (`ledger_events`) | Supabase PostgreSQL | Append-only via advisory lock + `prevent_ledger_mutation()` trigger |
+| Documents & agreements | Pinata IPFS or `cas_blobs` (`local-cas`) | Role/loan ACL enforced on `GET /api/documents/[cid]` with SHA-256 verification |
+| Credit-risk model (`lib/ml/model.json`) | Bundled server artifact | Trained offline via `scripts/ml/train.py` on synthetic data without protected attributes |
+| Solidity contract (`contracts/LoanLifecycle.sol`) | Repository / Hardhat | Reference contract tested via `npm run test:contract`; Vercel executes TS equivalent |

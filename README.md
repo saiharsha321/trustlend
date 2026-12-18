@@ -1,142 +1,128 @@
 # TrustLend
 
-**A smart-lending experience prototype for the FinChain Forge 2K26 challenge.**
+**AI-Powered Blockchain-Based Smart Lending and Financial Trust Platform — FinChain Forge 2K26 Hackathon Prototype.**
 
-TrustLend explores a clearer journey for MSME borrowers and lenders: separate role-based portals, a guided application experience, signed demo identity, and optional IPFS document storage.
+TrustLend provides role-protected portals (`borrower`, `lender`, `admin`, `auditor`), a persistent loan lifecycle backed by PostgreSQL, a trained explainable credit-risk ML model, a deterministic smart-contract state machine (with a supporting Solidity contract), a SHA-256 hash-linked append-only ledger with tamper detection, and IPFS / content-addressed document storage.
 
-> **Prototype notice:** TrustLend is not a lender, credit bureau, or financial product. Sample scores, applications, decisions, ledger records, and contract views are illustrative. Do not enter real identity, banking, or loan information.
+> **Prototype & synthetic-data notice:** TrustLend is not a real lender, credit bureau, or financial product. All money, interest, disbursements, and repayments are **simulated** (demo INR). Never enter real Aadhaar, PAN, banking, or customer information.
 
 ## Project status
 
 | Capability | Status |
 | --- | --- |
 | Borrower and invitation-only lender signup | Implemented |
-| Server-side role-protected portals | Implemented |
+| Server-side role-protected portals (`borrower`, `lender`, `admin`, `auditor`) | Implemented |
 | Database-backed sessions and authentication rate limits | Implemented |
-| Signed demo identity credentials | Implemented |
-| Optional Pinata and IPFS document API | Implemented; requires server configuration |
-| Hosted PostgreSQL metadata | Drizzle schema and migrations included; requires `DATABASE_URL` |
-| Evidence-file hash verification | Design concept; not connected to uploaded files |
-| AI/ML credit scoring | Illustrative UI only; no trained model |
-| Smart contracts and on-chain ledger | Illustrative UI only; no contract deployed |
-| Persistent loan applications and decisions | Not implemented |
+| Signed demo identity credentials (`jose` HS256 JWT) | Implemented |
+| Persistent loan lifecycle, products, and amortization schedule | Implemented (`drizzle/` + `/api/loans`) |
+| Trained ML credit-risk scoring + top-3 explanation | Implemented (`scripts/ml/train.py` -> `lib/ml/score.ts`) |
+| Hash-linked append-only ledger + DB mutation trigger + tamper detection | Implemented (`lib/ledger/` + `/api/ledger/verify`) |
+| Deterministic smart-contract engine (TypeScript on Vercel) + Solidity reference | Implemented (`lib/contract/` + `contracts/LoanLifecycle.sol`) |
+| IPFS (Pinata) + CIDv1 local CAS fallback with SHA-256 verification & ACL | Implemented (`lib/storage/` + `/api/documents/[cid]`) |
+| Demo seed script & end-to-end lifecycle test | Implemented (`npm run db:seed:demo`, `npm run test:e2e-flow`) |
 
-## Technology
+## Technologies used
 
-- Next.js App Router, React, and TypeScript
-- Supabase PostgreSQL with Drizzle ORM and `postgres` driver
-- Custom server-side authentication with bcryptjs and opaque database-backed sessions
-- jose HS256 signed demo identity credentials
-- Optional Pinata API integration for IPFS document pinning
-- ESLint and GitHub Actions CI
+- **Frontend & API:** Next.js 16 App Router, React 19, TypeScript, Tailwind CSS, Lucide icons, Zod
+- **Database:** Supabase PostgreSQL with Drizzle ORM (`postgres` driver, transaction-pooler compatible)
+- **Auth & Identity:** `bcryptjs`, opaque SHA-256 DB sessions, `jose` HS256 signed demo identity credentials
+- **AI / ML:** Python `scikit-learn` (`StandardScaler` + `LogisticRegression`) exported to `lib/ml/model.json` with pure TypeScript inference (`lib/ml/score.ts`)
+- **Smart Contracts:** Deterministic TypeScript state machine (`lib/contract/loanContract.ts`) persisted in PostgreSQL on Vercel; Solidity reference contract (`contracts/LoanLifecycle.sol`) tested with Hardhat
+- **Ledger & Storage:** SHA-256 hash-linked append-only ledger with PostgreSQL `BEFORE UPDATE OR DELETE` trigger; Pinata IPFS + `multiformats` CIDv1 local CAS fallback
 
-Supabase stores account, session, rate-limit, and application metadata. It is a hosted database, not decentralized storage. When configured, Pinata pins file content to IPFS while the database stores its CID and metadata. IPFS content is not private by default.
-
-## Architecture
-
-- [Architecture overview](docs/architecture.md)
-- [Two-layer architecture and component diagrams](.github/modernize/assessment/engines/facts/architecture-diagram.md)
-
-## Getting started
+## Getting started (cross-platform)
 
 ### Prerequisites
 
-- Node.js 22 or newer
-- npm
-- A Supabase PostgreSQL project
+- Node.js 22 or newer and npm
+- Python 3.10+ with `scikit-learn` and `numpy` (only needed to re-run ML training)
+- A PostgreSQL database (e.g., Supabase PostgreSQL transaction-pooler URI)
 
 ### Install and configure
 
-```powershell
+**macOS / Linux (bash/zsh):**
+```bash
 npm ci
-Copy-Item .env.example .env.local
-```
-
-Set `DATABASE_URL` in `.env.local` to the PostgreSQL transaction-pooler URI from **Supabase Dashboard > Connect**. The application uses Drizzle directly with PostgreSQL; the Supabase project URL, publishable key, secret key, and JWKS URL are not needed for this database/authentication setup.
-
-Set `IDENTITY_SECRET` to a new random value of at least 32 characters. In PowerShell, generate one with:
-
-```powershell
+cp .env.example .env.local
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Set `LENDER_SIGNUP_CODE` if lender self-registration should be enabled. Lender signup is blocked when the variable is missing. To enable document pinning, configure `PINATA_JWT` and `PINATA_GATEWAY`. These values are server-only.
-
-Apply the schema and start the app:
-
+**Windows (PowerShell):**
 ```powershell
+npm ci
+Copy-Item .env.example .env.local
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+Set `DATABASE_URL` and `IDENTITY_SECRET` (32+ chars) in `.env.local`. Optionally set `LENDER_SIGNUP_CODE` (for invited lender signup), `PINATA_JWT`, and `PINATA_GATEWAY` (without Pinata, documents automatically use the CIDv1 `local-cas` test store in PostgreSQL).
+
+Apply migrations and seed demo accounts, loan products, and 3 sample loans:
+
+```bash
 npm run db:migrate
+npm run db:seed:demo
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Create a staff account only when needed by setting the matching `ADMIN_EMAIL` / `ADMIN_PASSWORD` or `AUDITOR_EMAIL` / `AUDITOR_PASSWORD` values in `.env.local`, then run:
-
-```powershell
-npm run db:seed
-```
-
-Staff passwords must be at least 12 characters. Public signup cannot create admin or auditor accounts.
+Open [http://localhost:3000](http://localhost:3000).
 
 ### Environment variables
 
-See [.env.example](.env.example) for the complete template.
-
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` | Yes for database features | Supabase PostgreSQL connection URI |
-| `IDENTITY_SECRET` | Yes for signup and identity credentials | Server-side HS256 signing key, minimum 32 characters |
+| `DATABASE_URL` | Yes for DB features | PostgreSQL connection URI |
+| `IDENTITY_SECRET` | Yes for auth/identity | Server-side HS256 signing key (min 32 chars) |
 | `LENDER_SIGNUP_CODE` | Optional | Enables invitation-only lender signup |
-| `PINATA_JWT` | Optional | Server-side IPFS upload authorization |
-| `PINATA_GATEWAY` | Optional | HTTPS gateway for document retrieval |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Optional | Seed an admin account |
-| `AUDITOR_EMAIL`, `AUDITOR_PASSWORD` | Optional | Seed an auditor account |
+| `PINATA_JWT` | Optional | Server-side Pinata IPFS upload authorization |
+| `PINATA_GATEWAY` | Optional | HTTPS gateway for Pinata retrieval |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Optional | Used by `npm run db:seed` for custom staff accounts |
+| `AUDITOR_EMAIL`, `AUDITOR_PASSWORD` | Optional | Used by `npm run db:seed` for custom staff accounts |
 
-Never commit `.env.local`, real credentials, API secret keys, wallet keys, or customer data. Do not prefix server secrets with `NEXT_PUBLIC_`. Do not use a Supabase API key as `DATABASE_URL`.
+## Demo credentials (`npm run db:seed:demo`)
 
-## User journeys
+| Role | Email | Password |
+| --- | --- | --- |
+| Borrower | `borrower@demo.trustlend.local` | `DemoBorrower#2026` |
+| Lender | `lender@demo.trustlend.local` | `DemoLender#2026` |
+| Admin | `admin@demo.trustlend.local` | `DemoAdmin#2026` |
+| Auditor | `auditor@demo.trustlend.local` | `DemoAuditor#2026` |
 
-- `/` - public story homepage and product limitations
-- `/login` - sign in
-- `/signup` - borrower signup or lender signup with an invitation code
-- `/borrower` - borrower portal
-- `/lender` - lender portal
-- `/admin` and `/auditor` - provisioned staff portals
+For public lender signup via `/signup`, set `LENDER_SIGNUP_CODE` in `.env.local` and enter that code in the invitation field. Admin and auditor accounts are seeded only and never available in public signup.
 
-The borrower and lender pages enforce role checks server-side. The UI does not expose admin controls or a role switcher.
+## 5-minute demo script
 
-## API overview
+1. **Borrower (`/borrower`):** Sign in as `borrower@demo.trustlend.local`. View the TrustScore, active loan schedule, and alerts. Submit a new loan application with synthetic data (acknowledge synthetic notice) -> observe instant ML scoring (`RISK_SCORED`) and top 3 explanation factors. Upload a synthetic PDF/PNG/JPG income proof.
+2. **Lender (`/lender`):** Sign in as `lender@demo.trustlend.local`. Review the queued application, inspect the ML score, top factors, and documents. Enter a mandatory decision reason and click **Approve** -> auto-generates a loan agreement stored with CIDv1 + SHA-256. Click **Disburse (simulated)** -> transitions to `DISBURSED`. Also click **Attempt invalid disburse** on a non-approved loan to demonstrate a real `CONTRACT_REJECTED_ACTION`.
+3. **Borrower repayment (`/borrower`):** Pay an installment (simulated) -> updates remaining balance and records `CONTRACT_REPAYMENT`. Click **Attempt invalid overpayment** -> shows real `ERR_OVERPAYMENT` contract guard rejection.
+4. **Auditor (`/auditor`):** Sign in as `auditor@demo.trustlend.local`. Inspect the per-loan timeline, click **Verify chain** (verifies all SHA-256 hashes and `prev_hash` links from genesis), then click **Simulate tampering (in-memory)** to see exact sequence detection (`expected` vs `computed` hash) without altering DB data.
+5. **Admin (`/admin`):** Sign in as `admin@demo.trustlend.local`. Manage demo users (activate/deactivate), create/toggle loan products, and inspect latest global ledger activity.
 
-| Route | Purpose |
-| --- | --- |
-| `POST /api/auth/register` | Register a borrower or invited lender |
-| `POST /api/auth/login` | Authenticate and create a server-managed session |
-| `POST /api/auth/logout` | Revoke the current session |
-| `GET /api/auth/session` | Return the current signed-in user |
-| `GET /api/identity/me` | Return the signed-in user's demo identity credential |
-| `POST /api/identity/verify` | Verify a demo identity credential |
-| `POST /api/documents` | Borrower-only PDF, PNG, or JPG upload (2 MB maximum) |
-| `GET /api/documents/:cid` | Authenticated retrieval; borrowers are limited to their own files, while other signed-in roles can retrieve by CID |
+## Evidence & verification commands
 
-## Development and validation
+- **Unit & integration tests (ML, ledger, contract, storage, e2e flow):**
+  ```bash
+  npm test
+  npm run test:e2e-flow
+  ```
+- **Solidity smart-contract tests (Hardhat):**
+  ```bash
+  npm run test:contract
+  ```
+  *Note: The deployed Vercel demo runs the deterministic TypeScript equivalent (`lib/contract/loanContract.ts`) persisted in PostgreSQL, while `contracts/LoanLifecycle.sol` provides the matching Solidity reference.*
+- **ML model training & evaluation (`docs/MODEL_CARD.md`):**
+  ```bash
+  python scripts/ml/generate_data.py
+  python scripts/ml/train.py
+  ```
+- **Lint & production build:**
+  ```bash
+  npm run lint
+  npm run build
+  ```
 
-```powershell
-npm run lint
-npm run build
-npm audit --omit=dev
-```
+## Known limitations
 
-After changing `db/schema.ts`, generate and review a migration with `npm run db:generate`. Apply reviewed migrations with `npm run db:migrate`. `npm run db:push` is intended for local development, not as the production deployment workflow.
-
-GitHub Actions runs lint, production dependency audit, and the production build on pushes and pull requests to `main`.
-
-## Security and production scope
-
-- Passwords are bcrypt-hashed. Session tokens are random, stored as SHA-256 hashes, and delivered in an HTTP-only, SameSite=Lax cookie.
-- Mutating endpoints check request origin; authentication attempts use database-backed rate limits.
-- Role authorization is enforced in server-rendered portal routes and protected APIs; the proxy cookie check is only an early redirect.
-- The identity credential is a signed demo credential, not a decentralized identity system.
-- IPFS pinning does not provide confidentiality. Do not upload sensitive files.
-- The prototype document endpoint does not yet model lender-to-loan authorization; authenticated non-borrower roles can retrieve a document when they know its CID.
-- Loan creation, trained AI/ML scoring, persistent lender decisions, hash-based evidence verification, deployed smart contracts, repayments, and production monitoring are not implemented.
-
-This repository is a hackathon prototype and is not ready to process real loans or customer data. Review [SECURITY.md](SECURITY.md) before reporting or handling a security issue.
+- All monetary flows are simulated demo INR; no real payment rails or on-chain token transfers occur.
+- The ML model is trained on synthetic data (`scripts/ml/synthetic_loans.csv`); fairness across real populations is not validated (`docs/MODEL_CARD.md`).
+- When `PINATA_JWT` is not set, documents are stored in `cas_blobs` in PostgreSQL using real CIDv1 (`sha2-256`) identifiers (`local-cas`) rather than external IPFS pinning.
+- Vercel serverless deployment does not run a persistent local Ethereum node; `contracts/LoanLifecycle.sol` is verified via Hardhat tests (`npm run test:contract`).

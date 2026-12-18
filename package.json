@@ -11,7 +11,9 @@
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:seed": "tsx scripts/seed-staff.ts",
+    "db:seed:demo": "tsx scripts/seed-demo.ts",
     "test": "vitest run",
+    "test:e2e-flow": "vitest run lib/__tests__/e2e-flow.test.ts",
     "test:contract": "hardhat test --config hardhat.config.cjs"
   },
   "dependencies": {
