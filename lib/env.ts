@@ -40,6 +40,15 @@ export function getGoogleOAuthConfig() {
   return { clientId, clientSecret, appUrl: parsedUrl.origin };
 }
 
+export function getSmtpConfig() {
+  const host = z.string().min(1, "SMTP_HOST is required").parse(process.env.SMTP_HOST);
+  const port = z.coerce.number().int().min(1).max(65535).parse(process.env.SMTP_PORT ?? "587");
+  const user = z.string().min(1, "SMTP_USER is required").parse(process.env.SMTP_USER);
+  const pass = z.string().min(1, "SMTP_PASS is required").parse(process.env.SMTP_PASS);
+  const from = z.string().min(3, "SMTP_FROM is required").parse(process.env.SMTP_FROM ?? user);
+  return { host, port, secure: port === 465, user, pass, from };
+}
+
 export function getPinataConfig() {
   const token = z.string().min(1).safeParse(process.env.PINATA_JWT);
   if (!token.success) throw new Error("PINATA_JWT is required for decentralized document storage.");

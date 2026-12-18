@@ -47,6 +47,8 @@ export const users = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     fullName: varchar("full_name", { length: 120 }).notNull(),
     email: varchar("email", { length: 320 }).notNull(),
+    dob: varchar("dob", { length: 10 }),
+    emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
     passwordHash: text("password_hash"),
     role: userRole("role").notNull(),
     did: varchar("did", { length: 80 }).notNull().unique(),
@@ -55,6 +57,21 @@ export const users = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [uniqueIndex("users_email_unique").on(table.email)],
+);
+
+export const emailOtpCodes = pgTable(
+  "email_otp_codes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    email: varchar("email", { length: 320 }).notNull(),
+    codeHash: varchar("code_hash", { length: 64 }).notNull(),
+    purpose: varchar("purpose", { length: 16 }).notNull(),
+    attempts: integer("attempts").default(0).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("email_otp_codes_email_idx").on(table.email)],
 );
 
 export const sessions = pgTable("sessions", {

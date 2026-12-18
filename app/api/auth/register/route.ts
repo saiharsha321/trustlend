@@ -3,6 +3,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { createDid, issueIdentityCredential } from "@/lib/auth";
 import { createAuthChallenge } from "@/lib/auth/challenge";
+import { verifyEmailVerificationToken } from "@/lib/auth/email-otp";
 import { getDb } from "@/lib/db";
 import { hasSameOrigin, isUniqueViolation, jsonError } from "@/lib/http";
 import { appendLedgerEvent } from "@/lib/ledger";
@@ -10,9 +11,24 @@ import { verifyKycPdfAttestation } from "@/lib/kyc/verifySignedKycPdf";
 import { consumeRateLimit, getClientAddress } from "@/lib/rate-limit";
 import { users } from "@/db/schema";
 
+function isAdultDob(dobStr: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dobStr)) return false;
+  const dob = new Date(`${dobStr}T00:00:00Z`);
+  if (Number.isNaN(dob.getTime())) return false;
+  const now = new Date();
+  let age = now.getUTCFullYear() - dob.getUTCFullYear();
+  const m = now.getUTCMonth() - dob.getUTCMonth();
+  if (m < 0 || (m === 0 && now.getUTCDate() < dob.getUTCDate())) {
+    age -= 1;
+  }
+  return age >= 18 && age <= 120;
+}
+
 const signupSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(320).transform((value) => value.toLowerCase()),
+  dob: z.string().trim().refine(isAdultDob, "Enter a valid date of birth (must be at least 18 years old)."),
+  emailVerificationToken: z.string().min(10, "Verify your email address with the OTP sent to your inbox first."),
   password: z.string().min(6, "Password must be at least 6 characters.").max(128),
   role: z.enum(["borrower", "lender"]),
   lenderInviteCode: z.string().max(200).optional(),
@@ -37,7 +53,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { fullName, email, password, role, lenderInviteCode, kycPdfAttestation } = parsed.data;
+    const { fullName, email, dob, emailVerificationToken, password, role, lenderInviteCode, kycPdfAttestation } = parsed.data;
+    const emailVerified = await verifyEmailVerificationToken(emailVerificationToken, email, "signup").catch(() => false);
+    if (!emailVerified) {
+      return jsonError("Email verification expired or invalid. Verify your email with a new OTP.", 403);
+    }
     const rateLimit = await consumeRateLimit("signup-ip", getClientAddress(request), 10, 60 * 60);
     if (!rateLimit.allowed) {
       return Response.json({ error: "Too many signup attempts. Please try again later." }, {
@@ -70,6 +90,8 @@ export async function POST(request: Request) {
         id,
         fullName,
         email,
+        dob,
+        emailVerifiedAt: new Date(),
         passwordHash,
         role,
         did,

@@ -36,6 +36,13 @@
       "when": 1797622272515,
       "tag": "0004_aberrant_valkyrie",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797627650898,
+      "tag": "0005_dry_maddog",
+      "breakpoints": true
     }
   ]
 }

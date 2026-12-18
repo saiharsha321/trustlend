@@ -15,8 +15,14 @@ const DEMO_ACCOUNTS = [
 export function AuthForm({ mode, initialRole = "borrower" }: { mode: AuthMode; initialRole?: PublicRole }) {
   const [role, setRole] = useState<PublicRole>(initialRole);
   const [fullName, setFullName] = useState("");
+  const [dob, setDob] = useState("");
   const [lenderInviteCode, setLenderInviteCode] = useState("");
   const [email, setEmail] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [emailVerificationToken, setEmailVerificationToken] = useState("");
+  const [emailVerifyNote, setEmailVerifyNote] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -76,14 +82,72 @@ export function AuthForm({ mode, initialRole = "borrower" }: { mode: AuthMode; i
     }
   }
 
+  async function sendSignupOtp() {
+    setError("");
+    setEmailVerifyNote("");
+    if (!email.trim()) {
+      setError("Enter your email address first.");
+      return;
+    }
+    setOtpBusy(true);
+    try {
+      const res = await fetch("/api/auth/email-otp/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), purpose: "signup" }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Could not send verification email.");
+        return;
+      }
+      setOtpSent(true);
+      setEmailVerifyNote("6-digit verification code sent to your email.");
+    } catch {
+      setError("Could not reach email verification service.");
+    } finally {
+      setOtpBusy(false);
+    }
+  }
+
+  async function verifySignupOtp() {
+    setError("");
+    setEmailVerifyNote("");
+    setOtpBusy(true);
+    try {
+      const res = await fetch("/api/auth/email-otp/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), code: otpCode.trim(), purpose: "signup" }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.verificationToken) {
+        setError(data.error ?? "Email verification failed.");
+        return;
+      }
+      setEmailVerificationToken(data.verificationToken);
+      setEmailVerifyNote("Email verified ✓");
+    } catch {
+      setError("Could not verify email code.");
+    } finally {
+      setOtpBusy(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    if (mode === "signup" && !emailVerificationToken) {
+      setError("Please verify your email address via OTP before creating your account.");
+      return;
+    }
     setPending(true);
     const formData = new FormData(event.currentTarget);
     const payload: Record<string, unknown> = Object.fromEntries(formData.entries());
     if (mode === "signup") {
       payload.role = role;
+      payload.dob = dob;
+      payload.emailVerificationToken = emailVerificationToken;
       if (role === "borrower" && kycStatus?.valid && kycStatus.attestation) {
         payload.kycPdfAttestation = kycStatus.attestation;
       }
@@ -145,8 +209,80 @@ export function AuthForm({ mode, initialRole = "borrower" }: { mode: AuthMode; i
 
           <form onSubmit={submit} className="auth-form">
             {mode === "signup" && <label>Full name<input name="fullName" autoComplete="name" required maxLength={120} placeholder="Your demo name" value={fullName} disabled={kycBusy} onChange={(e) => { setFullName(e.target.value); setKycStatus(null); }} /></label>}
+            {mode === "signup" && (
+              <label>
+                Date of birth
+                <input
+                  name="dob"
+                  type="date"
+                  required
+                  value={dob}
+                  onChange={(e) => setDob(e.target.value)}
+                />
+              </label>
+            )}
             {mode === "signup" && role === "lender" && <label>Invitation code<input name="lenderInviteCode" autoComplete="off" required maxLength={200} placeholder="Enter lender invite code (e.g. TRUSTLEND-LENDER-2026)" value={lenderInviteCode} onChange={(e) => setLenderInviteCode(e.target.value)} /></label>}
-            <label>Email address<input name="email" type="email" autoComplete="email" required maxLength={320} placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+            <label>
+              Email address
+              <input
+                name="email"
+                type="email"
+                autoComplete="email"
+                required
+                maxLength={320}
+                placeholder="name@example.com"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (mode === "signup") {
+                    setEmailVerificationToken("");
+                    setOtpSent(false);
+                    setEmailVerifyNote("");
+                  }
+                }}
+              />
+            </label>
+            {mode === "signup" && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <strong className="text-slate-800">Email OTP verification (SMTP)</strong>
+                  <button
+                    type="button"
+                    disabled={otpBusy || Boolean(emailVerificationToken)}
+                    className="rounded border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-blue-700 hover:border-blue-400 disabled:opacity-50"
+                    onClick={sendSignupOtp}
+                  >
+                    {emailVerificationToken ? "Verified ✓" : otpSent ? "Resend OTP" : "Send OTP"}
+                  </button>
+                </div>
+                {otpSent && !emailVerificationToken && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="Enter 6-digit OTP"
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value)}
+                      className="flex-1 h-9 rounded border border-slate-300 bg-white px-2 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={otpBusy || otpCode.trim().length !== 6}
+                      className="rounded bg-blue-700 px-3 py-1.5 font-semibold text-white disabled:opacity-50"
+                      onClick={verifySignupOtp}
+                    >
+                      Verify
+                    </button>
+                  </div>
+                )}
+                {emailVerifyNote && (
+                  <p className={emailVerificationToken ? "text-emerald-700 font-semibold" : "text-slate-600"}>
+                    {emailVerifyNote}
+                  </p>
+                )}
+              </div>
+            )}
             <label>Password<input name="password" type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} required minLength={mode === "signup" ? 6 : 1} maxLength={128} placeholder={mode === "signup" ? "At least 6 characters" : "Enter your password"} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
 
             {mode === "signup" && role === "borrower" && (
