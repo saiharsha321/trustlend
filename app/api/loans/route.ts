@@ -5,6 +5,7 @@ import { getCurrentSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { buildAmortizationSchedule, calculateEmi } from "@/lib/finance";
 import { hasSameOrigin, jsonError } from "@/lib/http";
+import { scoreLoan } from "@/lib/ml/score";
 
 const createLoanSchema = z.object({
   productId: z.string().uuid("Select a valid loan product."),
@@ -163,6 +164,15 @@ export async function POST(request: Request) {
 
   const emiAmount = calculateEmi(data.amount, product.annualRateBps, data.tenureMonths);
   const schedule = buildAmortizationSchedule(data.amount, product.annualRateBps, data.tenureMonths);
+  const scored = scoreLoan({
+    monthlyIncome: data.monthlyIncome,
+    requestedAmount: data.amount,
+    tenureMonths: data.tenureMonths,
+    existingEmiDebt: data.existingEmiDebt,
+    onTimeRepaymentRatio: data.onTimeRepaymentRatio,
+    employmentYears: data.employmentYears,
+    priorDefaults: data.priorDefaults,
+  });
 
   const created = await db.transaction(async (tx) => {
     const [loan] = await tx
@@ -178,7 +188,10 @@ export async function POST(request: Request) {
         onTimeRepaymentRatio: data.onTimeRepaymentRatio,
         employmentYears: data.employmentYears,
         priorDefaults: data.priorDefaults,
-        status: "APPLIED",
+        status: "RISK_SCORED",
+        riskScore: scored.trustScore,
+        riskBand: scored.riskBand,
+        riskExplanation: scored.explanation,
         annualRateBps: product.annualRateBps,
         emiAmount,
         outstandingPrincipal: data.amount,
