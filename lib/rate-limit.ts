@@ -8,6 +8,8 @@ export async function consumeRateLimit(scope: string, identifier: string, maximu
   const now = new Date();
   const resetBefore = new Date(now.getTime() - windowSeconds * 1000);
   const expiredBefore = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const resetBeforeIso = resetBefore.toISOString();
+  const nowIso = now.toISOString();
   const keyHash = createHash("sha256").update(`${scope}\0${identifier}`).digest("hex");
   const database = getDb();
   if (Math.random() < 0.05) {
@@ -19,8 +21,8 @@ export async function consumeRateLimit(scope: string, identifier: string, maximu
     .onConflictDoUpdate({
       target: authRateLimits.keyHash,
       set: {
-        windowStartedAt: sql`CASE WHEN ${authRateLimits.windowStartedAt} <= ${resetBefore} THEN ${now} ELSE ${authRateLimits.windowStartedAt} END`,
-        attempts: sql`CASE WHEN ${authRateLimits.windowStartedAt} <= ${resetBefore} THEN 1 ELSE ${authRateLimits.attempts} + 1 END`,
+        windowStartedAt: sql`CASE WHEN ${authRateLimits.windowStartedAt} <= ${resetBeforeIso}::timestamptz THEN ${nowIso}::timestamptz ELSE ${authRateLimits.windowStartedAt} END`,
+        attempts: sql`CASE WHEN ${authRateLimits.windowStartedAt} <= ${resetBeforeIso}::timestamptz THEN 1 ELSE ${authRateLimits.attempts} + 1 END`,
         updatedAt: now,
       },
     })

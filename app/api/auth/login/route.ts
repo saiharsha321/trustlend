@@ -51,8 +51,8 @@ export async function POST(request: Request) {
 
     await createSession(user.id);
     return Response.json({ redirectTo: portalPath(user.role) });
-  } catch {
-    console.error("Login service unavailable.");
+  } catch (error) {
+    console.error("Login service unavailable:", error instanceof Error ? error.message : String(error));
     return jsonError("Sign in is temporarily unavailable. Try again shortly.", 503);
   }
 }
