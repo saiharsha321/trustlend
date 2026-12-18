@@ -50,12 +50,13 @@ async function isHttpsRequest() {
   return false;
 }
 
-export async function createSession(userId: string) {
+export async function createMfaVerifiedSession(userId: string) {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000);
   await getDb().insert(sessions).values({
     userId,
     tokenHash: hashToken(token),
+    mfaVerified: true,
     expiresAt,
   });
 
@@ -85,7 +86,14 @@ export async function getCurrentSession() {
     })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))
-    .where(and(eq(sessions.tokenHash, hashToken(token)), gt(sessions.expiresAt, sql`NOW()`), eq(users.isActive, true)))
+    .where(
+      and(
+        eq(sessions.tokenHash, hashToken(token)),
+        eq(sessions.mfaVerified, true),
+        gt(sessions.expiresAt, sql`NOW()`),
+        eq(users.isActive, true),
+      ),
+    )
     .limit(1);
 
   if (!record) return null;

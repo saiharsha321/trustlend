@@ -1,7 +1,8 @@
 import { hash } from "bcryptjs";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { createSession, createDid, issueIdentityCredential, portalPath } from "@/lib/auth";
+import { createDid, issueIdentityCredential } from "@/lib/auth";
+import { createAuthChallenge } from "@/lib/auth/challenge";
 import { getDb } from "@/lib/db";
 import { hasSameOrigin, isUniqueViolation, jsonError } from "@/lib/http";
 import { appendLedgerEvent } from "@/lib/ledger";
@@ -92,13 +93,15 @@ export async function POST(request: Request) {
       );
     });
     try {
-      await createSession(id);
+      const challenge = await createAuthChallenge(id);
+      return Response.json(
+        { redirectTo: challenge.redirectTo, mfaRequired: true, purpose: challenge.purpose },
+        { status: 201 },
+      );
     } catch {
-      console.error("New account session could not be created.");
+      console.error("New account MFA challenge could not be created.");
       return jsonError("Your account was created, but sign-in could not start. Please sign in with your new credentials.", 503);
     }
-
-    return Response.json({ redirectTo: portalPath(role) }, { status: 201 });
   } catch (error) {
     if (isUniqueViolation(error)) return jsonError("An account with this email already exists. Try signing in instead.", 409);
     console.error("Registration service unavailable:", error instanceof Error ? error.message : String(error));

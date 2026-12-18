@@ -29,6 +29,13 @@
       "when": 1797598998682,
       "tag": "0003_misty_longshot",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797622272515,
+      "tag": "0004_aberrant_valkyrie",
+      "breakpoints": true
     }
   ]
 }

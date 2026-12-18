@@ -1,7 +1,7 @@
 import { compare } from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { createSession, portalPath } from "@/lib/auth";
+import { createAuthChallenge } from "@/lib/auth/challenge";
 import { getDb } from "@/lib/db";
 import { hasSameOrigin, jsonError } from "@/lib/http";
 import { consumeRateLimit, getClientAddress } from "@/lib/rate-limit";
@@ -42,15 +42,21 @@ export async function POST(request: Request) {
       .where(eq(users.email, parsed.data.email))
       .limit(1);
 
-    if (!user || !(await compare(parsed.data.password, user.passwordHash))) {
+    if (!user) {
+      return jsonError("Email or password is incorrect.", 401);
+    }
+    if (!user.passwordHash) {
+      return jsonError("This account uses Google Sign-In. Continue with Google instead.", 401);
+    }
+    if (!(await compare(parsed.data.password, user.passwordHash))) {
       return jsonError("Email or password is incorrect.", 401);
     }
     if (!user.isActive) {
       return jsonError("This demo account has been deactivated by an administrator.", 403);
     }
 
-    await createSession(user.id);
-    return Response.json({ redirectTo: portalPath(user.role) });
+    const challenge = await createAuthChallenge(user.id);
+    return Response.json({ redirectTo: challenge.redirectTo, mfaRequired: true, purpose: challenge.purpose });
   } catch (error) {
     console.error("Login service unavailable:", error instanceof Error ? error.message : String(error));
     return jsonError("Sign in is temporarily unavailable. Try again shortly.", 503);

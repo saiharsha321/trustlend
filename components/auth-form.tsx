@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, BadgeCheck, Landmark, ShieldCheck, WalletCards } from "lucide-react";
 
 type AuthMode = "login" | "signup";
@@ -15,10 +15,19 @@ const DEMO_ACCOUNTS = [
 export function AuthForm({ mode, initialRole = "borrower" }: { mode: AuthMode; initialRole?: PublicRole }) {
   const [role, setRole] = useState<PublicRole>(initialRole);
   const [fullName, setFullName] = useState("");
+  const [lenderInviteCode, setLenderInviteCode] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const err = params.get("error");
+    if (err) {
+      queueMicrotask(() => setError(err));
+    }
+  }, []);
 
   const [kycStatus, setKycStatus] = useState<{
     valid: boolean;
@@ -136,7 +145,7 @@ export function AuthForm({ mode, initialRole = "borrower" }: { mode: AuthMode; i
 
           <form onSubmit={submit} className="auth-form">
             {mode === "signup" && <label>Full name<input name="fullName" autoComplete="name" required maxLength={120} placeholder="Your demo name" value={fullName} disabled={kycBusy} onChange={(e) => { setFullName(e.target.value); setKycStatus(null); }} /></label>}
-            {mode === "signup" && role === "lender" && <label>Invitation code<input name="lenderInviteCode" autoComplete="off" required maxLength={200} placeholder="Enter lender invite code (e.g. TRUSTLEND-LENDER-2026)" /></label>}
+            {mode === "signup" && role === "lender" && <label>Invitation code<input name="lenderInviteCode" autoComplete="off" required maxLength={200} placeholder="Enter lender invite code (e.g. TRUSTLEND-LENDER-2026)" value={lenderInviteCode} onChange={(e) => setLenderInviteCode(e.target.value)} /></label>}
             <label>Email address<input name="email" type="email" autoComplete="email" required maxLength={320} placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
             <label>Password<input name="password" type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} required minLength={mode === "signup" ? 6 : 1} maxLength={128} placeholder={mode === "signup" ? "At least 6 characters" : "Enter your password"} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
 
@@ -181,6 +190,22 @@ export function AuthForm({ mode, initialRole = "borrower" }: { mode: AuthMode; i
             {error && <p className="auth-error" role="alert">{error}</p>}
             <button type="submit" className="auth-submit" disabled={pending}>{pending ? "Please wait…" : mode === "signup" ? "Create account" : "Sign in"} {!pending && <ArrowRight size={17} />}</button>
           </form>
+
+          <div className="mt-4">
+            <a
+              href={
+                mode === "signup"
+                  ? `/api/auth/google/start?intent=signup&role=${encodeURIComponent(role)}${
+                      role === "lender" ? `&lenderInviteCode=${encodeURIComponent(lenderInviteCode)}` : ""
+                    }`
+                  : "/api/auth/google/start?intent=login"
+              }
+              className="secondary-button w-full"
+              style={{ textDecoration: "none", fontSize: 13 }}
+            >
+              {mode === "signup" ? "Sign up with Google (then TOTP MFA)" : "Continue with Google (then TOTP MFA)"}
+            </a>
+          </div>
 
           {mode === "login" && (
             <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
