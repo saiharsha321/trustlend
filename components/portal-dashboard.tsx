@@ -38,40 +38,49 @@ export function PortalDashboard({ role, fullName }: { role: Role; fullName: stri
 
   const refreshData = useCallback(async () => {
     try {
-      const signal = AbortSignal.timeout(15_000);
-      const requests: Promise<Response>[] = [
+      const signal = AbortSignal.timeout(45_000);
+      const [loansRes, productsRes, eventsRes, usersRes] = await Promise.allSettled([
         fetch("/api/loans", { cache: "no-store", signal }),
         fetch(role === "admin" ? "/api/loan-products?all=1" : "/api/loan-products", { cache: "no-store", signal }),
         fetch("/api/ledger/events", { cache: "no-store", signal }),
-      ];
-      if (role === "admin") {
-        requests.push(fetch("/api/admin/users", { cache: "no-store", signal }));
+        role === "admin"
+          ? fetch("/api/admin/users", { cache: "no-store", signal })
+          : Promise.resolve(null),
+      ]);
+
+      let anyError = false;
+
+      if (loansRes.status === "fulfilled") {
+        if (loansRes.value.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        if (loansRes.value.ok) {
+          const d = await loansRes.value.json();
+          setLoans(d.loans ?? []);
+        } else {
+          anyError = true;
+        }
+      } else {
+        anyError = true;
       }
 
-      const [loansRes, productsRes, eventsRes, usersRes] = await Promise.all(requests);
-      if (!loansRes.ok && loansRes.status === 401) {
-        router.replace("/login");
-        return;
-      }
-      setLoadError("");
-      if (loansRes.ok) {
-        const d = await loansRes.json();
-        setLoans(d.loans ?? []);
-      } else {
-        setLoadError("Could not load loans from server. Click retry.");
-      }
-      if (productsRes.ok) {
-        const d = await productsRes.json();
+      if (productsRes.status === "fulfilled" && productsRes.value.ok) {
+        const d = await productsRes.value.json();
         setProducts(d.products ?? []);
       }
-      if (eventsRes.ok) {
-        const d = await eventsRes.json();
+
+      if (eventsRes.status === "fulfilled" && eventsRes.value.ok) {
+        const d = await eventsRes.value.json();
         setEvents(d.events ?? []);
       }
-      if (usersRes?.ok) {
-        const d = await usersRes.json();
+
+      if (usersRes.status === "fulfilled" && usersRes.value && usersRes.value.ok) {
+        const d = await usersRes.value.json();
         setAdminUsers(d.users ?? []);
       }
+
+      setLoadError(anyError ? "Some workspace data timed out. Click Retry to reload." : "");
     } catch {
       setLoadError("Workspace request timed out or could not reach the server. Please retry.");
     } finally {
