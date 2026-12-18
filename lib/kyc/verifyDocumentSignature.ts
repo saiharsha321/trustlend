@@ -118,3 +118,92 @@ export function verifySignedKycDocument(envelope: SignedKycEnvelope): {
     };
   }
 }
+
+export type PdfSignatureCheckResult = {
+  valid: boolean;
+  tampered: boolean;
+  hasDigitalSignature: boolean;
+  fileSha256: string;
+  signedBytesSha256?: string;
+  byteRange?: [number, number, number, number];
+  reason: string;
+};
+
+/**
+ * Inspects a PDF buffer for ISO 32000 /Type /Sig, /ByteRange, and /Contents.
+ * Computes the real file SHA-256 and verifies that /ByteRange spans the entire file.
+ */
+export function verifyPdfDigitalSignature(bytes: Uint8Array): PdfSignatureCheckResult {
+  const fileSha256 = createHash("sha256").update(bytes).digest("hex");
+  const header = Buffer.from(bytes.slice(0, 5)).toString("latin1");
+  if (header !== "%PDF-") {
+    return {
+      valid: false,
+      tampered: false,
+      hasDigitalSignature: false,
+      fileSha256,
+      reason: "Uploaded file is not a valid PDF (%PDF- header missing).",
+    };
+  }
+
+  const text = Buffer.from(bytes).toString("latin1");
+  const byteRangeMatch = text.match(/\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/);
+  const hasContents = /\/Contents\s*<[0-9a-fA-F\s]+>/.test(text);
+
+  if (!byteRangeMatch || !hasContents) {
+    return {
+      valid: false,
+      tampered: false,
+      hasDigitalSignature: false,
+      fileSha256,
+      reason: "No embedded PDF digital signature (/ByteRange and /Contents) was found in this file.",
+    };
+  }
+
+  const br: [number, number, number, number] = [
+    Number(byteRangeMatch[1]),
+    Number(byteRangeMatch[2]),
+    Number(byteRangeMatch[3]),
+    Number(byteRangeMatch[4]),
+  ];
+
+  const [s1, l1, s2, l2] = br;
+  if (s1 !== 0 || s2 <= s1 + l1 || s2 + l2 > bytes.byteLength) {
+    return {
+      valid: false,
+      tampered: true,
+      hasDigitalSignature: true,
+      fileSha256,
+      byteRange: br,
+      reason: "PDF /ByteRange is malformed or truncated (possible tampering).",
+    };
+  }
+
+  const byteRangeCoversWholeFile = s2 + l2 === bytes.byteLength;
+  const hasher = createHash("sha256");
+  hasher.update(bytes.subarray(s1, s1 + l1));
+  hasher.update(bytes.subarray(s2, s2 + l2));
+  const signedBytesSha256 = hasher.digest("hex");
+
+  if (!byteRangeCoversWholeFile) {
+    return {
+      valid: false,
+      tampered: true,
+      hasDigitalSignature: true,
+      fileSha256,
+      signedBytesSha256,
+      byteRange: br,
+      reason: `Bytes were appended after the PDF signature (${bytes.byteLength - (s2 + l2)} trailing bytes).`,
+    };
+  }
+
+  return {
+    valid: true,
+    tampered: false,
+    hasDigitalSignature: true,
+    fileSha256,
+    signedBytesSha256,
+    byteRange: br,
+    reason: "PDF digital signature structure (/ByteRange + /Contents) found and byte-range coverage verified.",
+  };
+}

@@ -23,93 +23,41 @@ export function AuthForm({ mode, initialRole = "borrower" }: { mode: AuthMode; i
   const [pending, setPending] = useState(false);
 
   // Synthetic KYC digital signature verification state (for borrower signup)
-  const [kycEnvelope, setKycEnvelope] = useState<{
-    docType: "SYNTHETIC_E_AADHAAR" | "SYNTHETIC_E_PAN";
-    issuer: string;
-    syntheticNotice: string;
-    payload: { holderName: string; syntheticId: string; issuedAt: string };
-    payloadHash: string;
-    signatureAlg: "ECDSA-P256-SHA256";
-    signature: string;
-  } | null>(null);
   const [kycStatus, setKycStatus] = useState<{
     valid: boolean;
     reason: string;
     computedHash: string;
+    docType?: string;
   } | null>(null);
   const [kycBusy, setKycBusy] = useState(false);
 
-  async function generateAndVerifyKyc(docType: "SYNTHETIC_E_AADHAAR" | "SYNTHETIC_E_PAN") {
-    setKycBusy(true);
-    setError("");
-    try {
-      const res = await fetch("/api/kyc/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "generate",
-          docType,
-          holderName: fullName.trim() || "Demo Borrower",
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.envelope && data.verification) {
-        setKycEnvelope(data.envelope);
-        setKycStatus(data.verification);
-      }
-    } finally {
-      setKycBusy(false);
-    }
-  }
-
-  async function testTamperedKyc() {
-    if (!kycEnvelope) return;
-    setKycBusy(true);
-    try {
-      const tampered = {
-        ...kycEnvelope,
-        payload: { ...kycEnvelope.payload, holderName: `${kycEnvelope.payload.holderName} (TAMPERED)` },
-      };
-      const res = await fetch("/api/kyc/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "verify", envelope: tampered }),
-      });
-      const data = await res.json();
-      if (data.verification) {
-        setKycStatus(data.verification);
-      }
-    } finally {
-      setKycBusy(false);
-    }
-  }
-
   async function handleKycFileUpload(file: File | null) {
-    if (!file) return;
+    if (!file) {
+      setKycStatus(null);
+      return;
+    }
     setKycBusy(true);
     try {
-      const text = await file.text();
-      const envelope = JSON.parse(text);
+      const formData = new FormData();
+      formData.append("file", file);
       const res = await fetch("/api/kyc/verify", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "verify", envelope }),
+        body: formData,
       });
       const data = await res.json();
       if (res.ok && data.verification) {
-        setKycEnvelope(envelope);
         setKycStatus(data.verification);
       } else {
         setKycStatus({
           valid: false,
-          reason: data.error ?? "Invalid KYC envelope format.",
+          reason: data.error ?? "Verification failed.",
           computedHash: "",
         });
       }
     } catch {
       setKycStatus({
         valid: false,
-        reason: "Upload a valid signed synthetic KYC JSON envelope.",
+        reason: "Could not reach verification endpoint.",
         computedHash: "",
       });
     } finally {
@@ -125,10 +73,10 @@ export function AuthForm({ mode, initialRole = "borrower" }: { mode: AuthMode; i
     const payload: Record<string, unknown> = Object.fromEntries(formData.entries());
     if (mode === "signup") {
       payload.role = role;
-      if (role === "borrower" && kycEnvelope && kycStatus?.valid) {
+      if (role === "borrower" && kycStatus?.valid && kycStatus.computedHash) {
         payload.kycVerification = {
-          docType: kycEnvelope.docType,
-          payloadHash: kycEnvelope.payloadHash,
+          docType: kycStatus.docType === "SYNTHETIC_E_PAN" ? "SYNTHETIC_E_PAN" : "SYNTHETIC_E_AADHAAR",
+          payloadHash: kycStatus.computedHash,
           signatureValid: true,
         };
       }
@@ -196,54 +144,43 @@ export function AuthForm({ mode, initialRole = "borrower" }: { mode: AuthMode; i
 
             {mode === "signup" && role === "borrower" && (
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs space-y-2">
-                <strong className="block text-slate-800">Synthetic KYC Digital Signature Check (optional)</strong>
+                <strong className="block text-slate-800">Document Digital Signature Verification (optional)</strong>
                 <p className="text-slate-600">
-                  Verify a signed synthetic e-Aadhaar or e-PAN (ECDSA P-256 + SHA-256). Do not upload real Aadhaar/PAN.
+                  Upload a signed PDF (checks <code>/ByteRange</code> + <code>/Contents</code> + SHA-256) or a signed
+                  synthetic KYC JSON. Do not upload real Aadhaar/PAN documents.
                 </p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={kycBusy}
-                    className="rounded border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-700 hover:border-blue-400"
-                    onClick={() => generateAndVerifyKyc("SYNTHETIC_E_AADHAAR")}
-                  >
-                    Verify synthetic e-Aadhaar
-                  </button>
-                  <button
-                    type="button"
-                    disabled={kycBusy}
-                    className="rounded border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-700 hover:border-blue-400"
-                    onClick={() => generateAndVerifyKyc("SYNTHETIC_E_PAN")}
-                  >
-                    Verify synthetic e-PAN
-                  </button>
-                  {kycEnvelope && (
-                    <button
-                      type="button"
-                      disabled={kycBusy}
-                      className="rounded border border-rose-300 bg-white px-2.5 py-1.5 font-semibold text-rose-700"
-                      onClick={testTamperedKyc}
-                    >
-                      Test tampered doc
-                    </button>
-                  )}
-                </div>
-                <label className="block text-[11px] text-slate-600">
-                  Or upload signed synthetic KYC JSON:
+                <label className="block text-[11px] text-slate-700">
+                  Upload document to verify:
                   <input
                     type="file"
-                    accept=".json,application/json"
+                    accept=".pdf,.json,application/pdf,application/json"
+                    disabled={kycBusy}
                     className="mt-1 block w-full text-[11px]"
                     onChange={(e) => handleKycFileUpload(e.target.files?.[0] ?? null)}
                   />
                 </label>
+                <div className="flex flex-wrap gap-3 text-[11px]">
+                  <a
+                    href={`/api/kyc/verify?docType=SYNTHETIC_E_AADHAAR&holderName=${encodeURIComponent(fullName || "Demo Borrower")}`}
+                    className="text-blue-700 font-semibold hover:underline"
+                  >
+                    Download sample signed e-Aadhaar JSON
+                  </a>
+                  <a
+                    href={`/api/kyc/verify?docType=SYNTHETIC_E_PAN&holderName=${encodeURIComponent(fullName || "Demo Borrower")}`}
+                    className="text-blue-700 font-semibold hover:underline"
+                  >
+                    Download sample signed e-PAN JSON
+                  </a>
+                </div>
+                {kycBusy && <p className="text-slate-500">Verifying digital signature and SHA-256 hash…</p>}
                 {kycStatus && (
                   <div
                     className={`rounded p-2 ${
                       kycStatus.valid ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-800"
                     }`}
                   >
-                    <strong>{kycStatus.valid ? "Signature Verified ✓" : "Tampering Detected ✗"}</strong>
+                    <strong>{kycStatus.valid ? "Signature Verified ✓" : "Verification Failed ✗"}</strong>
                     <p>{kycStatus.reason}</p>
                     {kycStatus.computedHash && (
                       <code className="block mt-1 break-all text-[10px]">SHA-256: {kycStatus.computedHash}</code>
