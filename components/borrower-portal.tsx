@@ -153,7 +153,7 @@ export function BorrowerPortal({
       });
       const data = await res.json();
       if (!res.ok) {
-        setActionError(data.error ?? "Repayment failed.");
+        setActionError(`Contract guard rejected action: ${data.code ?? ""} — ${data.error ?? "Repayment failed."}`);
         await onRefresh();
         return;
       }
@@ -519,6 +519,27 @@ export function BorrowerPortal({
                         </button>
                       </div>
                     )}
+
+                  <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs space-y-2">
+                    <strong className="block text-rose-900">Demonstrate failed contract condition</strong>
+                    <p className="text-rose-800">
+                      Test the smart-contract guard by attempting an invalid overpayment (or paying before disbursement).
+                      Rejections are recorded as <code>CONTRACT_REJECTED_ACTION</code> in the ledger.
+                    </p>
+                    <button
+                      type="button"
+                      className="reject-button"
+                      style={{ minHeight: 38, padding: "0 14px" }}
+                      onClick={() =>
+                        handlePayInstallment(
+                          selectedLoan.id,
+                          (nextPendingRepayment?.amount ?? selectedLoan.emiAmount) + 5000,
+                        )
+                      }
+                    >
+                      Attempt invalid overpayment
+                    </button>
+                  </div>
 
                   <div>
                     <h4 className="text-sm font-bold text-slate-800 mb-2">

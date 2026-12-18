@@ -12,6 +12,8 @@
 
 # testing
 /coverage
+/cache-hardhat
+/artifacts-hardhat
 
 # next.js
 /.next/
