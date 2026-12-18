@@ -100,9 +100,9 @@ async function appendInsideTx(tx: DbTransaction, input: AppendLedgerInput) {
 }
 
 export async function appendLedgerEvent(input: AppendLedgerInput, executor?: LedgerExecutor) {
-  const db = executor ?? getDb();
-  if ("transaction" in db && typeof db.transaction === "function") {
-    return db.transaction((tx) => appendInsideTx(tx, input));
+  if (executor) {
+    return appendInsideTx(executor as DbTransaction, input);
   }
-  return appendInsideTx(db as DbTransaction, input);
+  const db = getDb();
+  return db.transaction((tx) => appendInsideTx(tx, input));
 }

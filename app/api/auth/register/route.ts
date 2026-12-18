@@ -11,9 +11,16 @@ import { users } from "@/db/schema";
 const signupSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(320).transform((value) => value.toLowerCase()),
-  password: z.string().min(12).max(128),
+  password: z.string().min(6, "Password must be at least 6 characters.").max(128),
   role: z.enum(["borrower", "lender"]),
   lenderInviteCode: z.string().max(200).optional(),
+  kycVerification: z
+    .object({
+      docType: z.enum(["SYNTHETIC_E_AADHAAR", "SYNTHETIC_E_PAN"]),
+      payloadHash: z.string().length(64),
+      signatureValid: z.literal(true),
+    })
+    .optional(),
 });
 
 export async function POST(request: Request) {
@@ -26,10 +33,15 @@ export async function POST(request: Request) {
     return jsonError("Please submit valid account details.", 400);
   }
   const parsed = signupSchema.safeParse(input);
-  if (!parsed.success) return jsonError("Enter a name, valid email, password of at least 12 characters, and account type.", 400);
+  if (!parsed.success) {
+    return jsonError(
+      parsed.error.issues[0]?.message ?? "Enter a name, valid email, password of at least 6 characters, and account type.",
+      400,
+    );
+  }
 
   try {
-    const { fullName, email, password, role, lenderInviteCode } = parsed.data;
+    const { fullName, email, password, role, lenderInviteCode, kycVerification } = parsed.data;
     const rateLimit = await consumeRateLimit("signup-ip", getClientAddress(request), 10, 60 * 60);
     if (!rateLimit.allowed) {
       return Response.json({ error: "Too many signup attempts. Please try again later." }, {
@@ -63,7 +75,14 @@ export async function POST(request: Request) {
           eventType: "IDENTITY_REGISTERED",
           actorId: id,
           actorRole: role,
-          payload: { userId: id, did, role },
+          payload: {
+            userId: id,
+            did,
+            role,
+            kycVerified: Boolean(kycVerification),
+            kycDocType: kycVerification?.docType ?? null,
+            kycPayloadHash: kycVerification?.payloadHash ?? null,
+          },
         },
         tx,
       );
@@ -78,7 +97,7 @@ export async function POST(request: Request) {
     return Response.json({ redirectTo: portalPath(role) }, { status: 201 });
   } catch (error) {
     if (isUniqueViolation(error)) return jsonError("An account with this email already exists. Try signing in instead.", 409);
-    console.error("Registration service unavailable.");
+    console.error("Registration service unavailable:", error instanceof Error ? error.message : String(error));
     return jsonError("Account setup is temporarily unavailable. Check the server configuration and try again.", 503);
   }
 }

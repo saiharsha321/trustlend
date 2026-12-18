@@ -38,20 +38,27 @@ export function PortalDashboard({ role, fullName }: { role: Role; fullName: stri
 
   const refreshData = useCallback(async () => {
     try {
+      const signal = AbortSignal.timeout(15_000);
       const requests: Promise<Response>[] = [
-        fetch("/api/loans", { cache: "no-store" }),
-        fetch(role === "admin" ? "/api/loan-products?all=1" : "/api/loan-products", { cache: "no-store" }),
-        fetch("/api/ledger/events", { cache: "no-store" }),
+        fetch("/api/loans", { cache: "no-store", signal }),
+        fetch(role === "admin" ? "/api/loan-products?all=1" : "/api/loan-products", { cache: "no-store", signal }),
+        fetch("/api/ledger/events", { cache: "no-store", signal }),
       ];
       if (role === "admin") {
-        requests.push(fetch("/api/admin/users", { cache: "no-store" }));
+        requests.push(fetch("/api/admin/users", { cache: "no-store", signal }));
       }
 
       const [loansRes, productsRes, eventsRes, usersRes] = await Promise.all(requests);
+      if (!loansRes.ok && loansRes.status === 401) {
+        router.replace("/login");
+        return;
+      }
       setLoadError("");
       if (loansRes.ok) {
         const d = await loansRes.json();
         setLoans(d.loans ?? []);
+      } else {
+        setLoadError("Could not load loans from server. Click retry.");
       }
       if (productsRes.ok) {
         const d = await productsRes.json();
@@ -66,11 +73,11 @@ export function PortalDashboard({ role, fullName }: { role: Role; fullName: stri
         setAdminUsers(d.users ?? []);
       }
     } catch {
-      setLoadError("Could not load portal data. Please refresh.");
+      setLoadError("Workspace request timed out or could not reach the server. Please retry.");
     } finally {
       setLoading(false);
     }
-  }, [role]);
+  }, [role, router]);
 
   useEffect(() => {
     let cancelled = false;
@@ -183,9 +190,20 @@ export function PortalDashboard({ role, fullName }: { role: Role; fullName: stri
             </p>
           )}
           {loadError && (
-            <p className="auth-error mb-4" role="alert">
-              {loadError}
-            </p>
+            <div className="auth-error mb-4 flex items-center justify-between gap-3" role="alert">
+              <span>{loadError}</span>
+              <button
+                type="button"
+                className="secondary-button"
+                style={{ minHeight: 34, fontSize: 12 }}
+                onClick={() => {
+                  setLoading(true);
+                  void refreshData();
+                }}
+              >
+                Retry
+              </button>
+            </div>
           )}
 
           {loading ? (
