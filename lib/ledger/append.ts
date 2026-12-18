@@ -25,7 +25,7 @@ export type AppendLedgerInput = {
 
 type DbInstance = ReturnType<typeof getDb>;
 type DbTransaction = Parameters<Parameters<DbInstance["transaction"]>[0]>[0];
-export type LedgerExecutor = DbInstance | DbTransaction;
+export type LedgerExecutor = DbTransaction;
 
 const LEDGER_LOCK_ID = 74829101;
 
@@ -101,7 +101,7 @@ async function appendInsideTx(tx: DbTransaction, input: AppendLedgerInput) {
 
 export async function appendLedgerEvent(input: AppendLedgerInput, executor?: LedgerExecutor) {
   if (executor) {
-    return appendInsideTx(executor as DbTransaction, input);
+    return appendInsideTx(executor, input);
   }
   const db = getDb();
   return db.transaction((tx) => appendInsideTx(tx, input));

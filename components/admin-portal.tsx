@@ -21,65 +21,88 @@ export function AdminPortal({ users, products, events, onRefresh }: AdminPortalP
   const [rateBps, setRateBps] = useState("1200");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
 
   async function toggleUser(user: AdminUserDto) {
     setError("");
     setMessage("");
-    const res = await fetch(`/api/admin/users/${user.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isActive: !user.isActive }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error ?? "Could not update user.");
-      return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/admin/users/${user.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: !user.isActive }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Could not update user.");
+        return;
+      }
+      setMessage(`${user.email} is now ${data.user.isActive ? "active" : "deactivated"}.`);
+      await onRefresh();
+    } catch {
+      setError("Could not update the user because the request failed.");
+    } finally {
+      setSaving(false);
     }
-    setMessage(`${user.email} is now ${data.user.isActive ? "active" : "deactivated"}.`);
-    await onRefresh();
   }
 
   async function createProduct(e: FormEvent) {
     e.preventDefault();
     setError("");
     setMessage("");
-    const res = await fetch("/api/loan-products", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name,
-        minAmount: Number(minAmount),
-        maxAmount: Number(maxAmount),
-        minTenureMonths: Number(minTenure),
-        maxTenureMonths: Number(maxTenure),
-        annualRateBps: Number(rateBps),
-        active: true,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error ?? "Could not create product.");
-      return;
+    setSaving(true);
+    try {
+      const res = await fetch("/api/loan-products", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          minAmount: Number(minAmount),
+          maxAmount: Number(maxAmount),
+          minTenureMonths: Number(minTenure),
+          maxTenureMonths: Number(maxTenure),
+          annualRateBps: Number(rateBps),
+          active: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Could not create product.");
+        return;
+      }
+      setName("");
+      setMessage(`Created loan product "${data.product.name}".`);
+      await onRefresh();
+    } catch {
+      setError("Could not create the loan product because the request failed.");
+    } finally {
+      setSaving(false);
     }
-    setName("");
-    setMessage(`Created loan product "${data.product.name}".`);
-    await onRefresh();
   }
 
   async function toggleProduct(product: LoanProductDto) {
     setError("");
     setMessage("");
-    const res = await fetch(`/api/loan-products/${product.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ active: !product.active }),
-    });
-    if (!res.ok) {
-      const data = await res.json();
-      setError(data.error ?? "Could not update product.");
-      return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/loan-products/${product.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active: !product.active }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        setError(data.error ?? "Could not update product.");
+        return;
+      }
+      setMessage(`Loan product "${product.name}" is now ${product.active ? "disabled" : "enabled"}.`);
+      await onRefresh();
+    } catch {
+      setError("Could not update the loan product because the request failed.");
+    } finally {
+      setSaving(false);
     }
-    await onRefresh();
   }
 
   return (
@@ -153,6 +176,7 @@ export function AdminPortal({ users, products, events, onRefresh }: AdminPortalP
                   className={u.isActive ? "secondary-button" : "primary-button"}
                   style={{ minHeight: 36, fontSize: 12 }}
                   onClick={() => toggleUser(u)}
+                  disabled={saving}
                 >
                   {u.isActive ? "Deactivate" : "Activate"}
                 </button>
@@ -229,8 +253,8 @@ export function AdminPortal({ users, products, events, onRefresh }: AdminPortalP
               />
             </label>
             <div className="flex items-end">
-              <button type="submit" className="primary-button w-full" style={{ minHeight: 40, fontSize: 13 }}>
-                <Plus size={15} /> Add product
+              <button type="submit" className="primary-button w-full" style={{ minHeight: 40, fontSize: 13 }} disabled={saving}>
+                <Plus size={15} /> {saving ? "Saving…" : "Add product"}
               </button>
             </div>
           </form>
@@ -250,6 +274,7 @@ export function AdminPortal({ users, products, events, onRefresh }: AdminPortalP
                   className="secondary-button"
                   style={{ minHeight: 34, fontSize: 12 }}
                   onClick={() => toggleProduct(p)}
+                  disabled={saving}
                 >
                   {p.active ? "Disable" : "Enable"}
                 </button>

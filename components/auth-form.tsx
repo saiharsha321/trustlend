@@ -10,8 +10,6 @@ type PublicRole = "borrower" | "lender";
 const DEMO_ACCOUNTS = [
   { role: "Borrower", email: "borrower@demo.trustlend.local", password: "DemoBorrower#2026" },
   { role: "Lender", email: "lender@demo.trustlend.local", password: "DemoLender#2026" },
-  { role: "Admin", email: "admin@demo.trustlend.local", password: "DemoAdmin#2026" },
-  { role: "Auditor", email: "auditor@demo.trustlend.local", password: "DemoAuditor#2026" },
 ] as const;
 
 export function AuthForm({ mode, initialRole = "borrower" }: { mode: AuthMode; initialRole?: PublicRole }) {
@@ -22,24 +20,30 @@ export function AuthForm({ mode, initialRole = "borrower" }: { mode: AuthMode; i
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
-  // Synthetic KYC digital signature verification state (for borrower signup)
   const [kycStatus, setKycStatus] = useState<{
     valid: boolean;
     reason: string;
-    computedHash: string;
-    docType?: string;
+    fileSha256?: string;
+    signatureCount?: number;
+    revocationStatus?: "checked" | "not_checked";
+    attestation?: string;
   } | null>(null);
   const [kycBusy, setKycBusy] = useState(false);
 
   async function handleKycFileUpload(file: File | null) {
+    setKycStatus(null);
     if (!file) {
-      setKycStatus(null);
+      return;
+    }
+    if (!fullName.trim()) {
+      setKycStatus({ valid: false, reason: "Enter the account name before verifying the PDF." });
       return;
     }
     setKycBusy(true);
     try {
       const formData = new FormData();
       formData.append("file", file);
+      formData.append("fullName", fullName.trim());
       const res = await fetch("/api/kyc/verify", {
         method: "POST",
         body: formData,
@@ -51,14 +55,12 @@ export function AuthForm({ mode, initialRole = "borrower" }: { mode: AuthMode; i
         setKycStatus({
           valid: false,
           reason: data.error ?? "Verification failed.",
-          computedHash: "",
         });
       }
     } catch {
       setKycStatus({
         valid: false,
         reason: "Could not reach verification endpoint.",
-        computedHash: "",
       });
     } finally {
       setKycBusy(false);
@@ -73,12 +75,8 @@ export function AuthForm({ mode, initialRole = "borrower" }: { mode: AuthMode; i
     const payload: Record<string, unknown> = Object.fromEntries(formData.entries());
     if (mode === "signup") {
       payload.role = role;
-      if (role === "borrower" && kycStatus?.valid && kycStatus.computedHash) {
-        payload.kycVerification = {
-          docType: kycStatus.docType === "SYNTHETIC_E_PAN" ? "SYNTHETIC_E_PAN" : "SYNTHETIC_E_AADHAAR",
-          payloadHash: kycStatus.computedHash,
-          signatureValid: true,
-        };
+      if (role === "borrower" && kycStatus?.valid && kycStatus.attestation) {
+        payload.kycPdfAttestation = kycStatus.attestation;
       }
     }
 
@@ -137,53 +135,43 @@ export function AuthForm({ mode, initialRole = "borrower" }: { mode: AuthMode; i
           )}
 
           <form onSubmit={submit} className="auth-form">
-            {mode === "signup" && <label>Full name<input name="fullName" autoComplete="name" required maxLength={120} placeholder="Your demo name" value={fullName} onChange={(e) => setFullName(e.target.value)} /></label>}
+            {mode === "signup" && <label>Full name<input name="fullName" autoComplete="name" required maxLength={120} placeholder="Your demo name" value={fullName} disabled={kycBusy} onChange={(e) => { setFullName(e.target.value); setKycStatus(null); }} /></label>}
             {mode === "signup" && role === "lender" && <label>Invitation code<input name="lenderInviteCode" autoComplete="off" required maxLength={200} placeholder="Enter lender invite code (e.g. TRUSTLEND-LENDER-2026)" /></label>}
             <label>Email address<input name="email" type="email" autoComplete="email" required maxLength={320} placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
             <label>Password<input name="password" type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} required minLength={mode === "signup" ? 6 : 1} maxLength={128} placeholder={mode === "signup" ? "At least 6 characters" : "Enter your password"} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
 
             {mode === "signup" && role === "borrower" && (
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs space-y-2">
-                <strong className="block text-slate-800">Document Digital Signature Verification (optional)</strong>
+                <strong className="block text-slate-800">Signed PDF identity proof (optional)</strong>
                 <p className="text-slate-600">
-                  Upload a signed PDF (checks <code>/ByteRange</code> + <code>/Contents</code> + SHA-256) or a signed
-                  synthetic KYC JSON. Do not upload real Aadhaar/PAN documents.
+                  Upload a synthetic TrustLend proof PDF signed by a certificate trusted by this deployment. The PDF
+                  must contain “TRUSTLEND SYNTHETIC IDENTITY PROOF” and one “Holder Name:” line matching your name.
+                  No real identity documents are accepted.
                 </p>
                 <label className="block text-[11px] text-slate-700">
-                  Upload document to verify:
+                  Upload signed PDF:
                   <input
                     type="file"
-                    accept=".pdf,.json,application/pdf,application/json"
+                    accept=".pdf,application/pdf"
                     disabled={kycBusy}
                     className="mt-1 block w-full text-[11px]"
                     onChange={(e) => handleKycFileUpload(e.target.files?.[0] ?? null)}
                   />
                 </label>
-                <div className="flex flex-wrap gap-3 text-[11px]">
-                  <a
-                    href={`/api/kyc/verify?docType=SYNTHETIC_E_AADHAAR&holderName=${encodeURIComponent(fullName || "Demo Borrower")}`}
-                    className="text-blue-700 font-semibold hover:underline"
-                  >
-                    Download sample signed e-Aadhaar JSON
-                  </a>
-                  <a
-                    href={`/api/kyc/verify?docType=SYNTHETIC_E_PAN&holderName=${encodeURIComponent(fullName || "Demo Borrower")}`}
-                    className="text-blue-700 font-semibold hover:underline"
-                  >
-                    Download sample signed e-PAN JSON
-                  </a>
-                </div>
-                {kycBusy && <p className="text-slate-500">Verifying digital signature and SHA-256 hash…</p>}
+                {kycBusy && <p className="text-slate-500">Checking signature, document integrity, trust chain, and name…</p>}
                 {kycStatus && (
                   <div
                     className={`rounded p-2 ${
                       kycStatus.valid ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-800"
                     }`}
                   >
-                    <strong>{kycStatus.valid ? "Signature Verified ✓" : "Verification Failed ✗"}</strong>
+                    <strong>{kycStatus.valid ? "PDF signature verified ✓" : "Verification failed ✗"}</strong>
                     <p>{kycStatus.reason}</p>
-                    {kycStatus.computedHash && (
-                      <code className="block mt-1 break-all text-[10px]">SHA-256: {kycStatus.computedHash}</code>
+                    {kycStatus.signatureCount !== undefined && (
+                      <p className="mt-1">Signatures checked: {kycStatus.signatureCount}</p>
+                    )}
+                    {kycStatus.fileSha256 && (
+                      <code className="block mt-1 break-all text-[10px]">PDF SHA-256: {kycStatus.fileSha256}</code>
                     )}
                   </div>
                 )}

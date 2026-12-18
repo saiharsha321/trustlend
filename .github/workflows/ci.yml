@@ -26,6 +26,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Run application tests
+        run: npm test
+
+      - name: Run Solidity contract tests
+        run: npm run test:contract
+
       - name: Lint
         run: npm run lint
 

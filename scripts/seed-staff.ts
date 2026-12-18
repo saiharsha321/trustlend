@@ -1,5 +1,6 @@
 import { loadEnvConfig } from "@next/env";
 import { hash } from "bcryptjs";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { SignJWT } from "jose";
 import { randomUUID } from "node:crypto";
@@ -30,9 +31,18 @@ async function seedStaffAccount(
   if (!email || !password || password.length < 12) {
     throw new Error(`${role.toUpperCase()}_EMAIL and a ${role.toUpperCase()}_PASSWORD of at least 12 characters are both required.`);
   }
-  const id = randomUUID();
+  const normalizedEmail = email.toLowerCase();
+  const [existing] = await database
+    .select({ id: users.id, did: users.did, role: users.role })
+    .from(users)
+    .where(eq(users.email, normalizedEmail))
+    .limit(1);
+  if (existing && existing.role !== role) {
+    throw new Error(`${role.toUpperCase()}_EMAIL is already assigned to a different role.`);
+  }
+  const id = existing?.id ?? randomUUID();
   const fullName = role === "admin" ? "TrustLend Administrator" : "TrustLend Auditor";
-  const did = `did:trustlend:${randomUUID()}`;
+  const did = existing?.did ?? `did:trustlend:${randomUUID()}`;
   const credential = await new SignJWT({
     did,
     name: fullName,
@@ -46,17 +56,26 @@ async function seedStaffAccount(
     .setExpirationTime("10y")
     .sign(new TextEncoder().encode(identitySecret));
 
-  const result = await database.insert(users).values({
-    id,
-    fullName,
-    email: email.toLowerCase(),
-    passwordHash: await hash(password, 12),
-    role,
-    did,
-    identityCredential: credential,
-  }).onConflictDoNothing({ target: users.email }).returning({ id: users.id });
+  const passwordHash = await hash(password, 12);
+  if (existing) {
+    await database
+      .update(users)
+      .set({ fullName, passwordHash, identityCredential: credential, isActive: true })
+      .where(eq(users.id, id));
+  } else {
+    await database.insert(users).values({
+      id,
+      fullName,
+      email: normalizedEmail,
+      passwordHash,
+      role,
+      did,
+      identityCredential: credential,
+      isActive: true,
+    });
+  }
 
-  console.log(result.length ? `Seeded ${role} account.` : `${role} account already exists; left unchanged.`);
+  console.log(`Provisioned ${role} account using the configured staff credentials.`);
   return true;
 }
 

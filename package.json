@@ -17,8 +17,12 @@
     "test:contract": "hardhat test --config hardhat.config.cjs"
   },
   "dependencies": {
+    "@effect/platform-node": "4.1.0",
+    "@signature-kit/pdf": "0.7.0",
+    "@signature-kit/pdf-core": "0.4.0",
     "bcryptjs": "^3.0.3",
     "drizzle-orm": "^0.45.4",
+    "effect": "4.1.0",
     "jose": "^6.3.1",
     "lucide-react": "^1.94.0",
     "multiformats": "^14.0.8",

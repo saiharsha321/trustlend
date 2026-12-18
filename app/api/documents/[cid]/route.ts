@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { casBlobs, ledgerEvents, loanDocuments, loans } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -78,6 +78,8 @@ export async function GET(request: Request, context: RouteContext<"/api/document
       and(
         eq(ledgerEvents.eventType, "DOCUMENT_STORED"),
         document.loanId ? eq(ledgerEvents.loanId, document.loanId) : isNull(ledgerEvents.loanId),
+        sql`${ledgerEvents.payload}->>'documentId' = ${document.id}`,
+        sql`${ledgerEvents.payload}->>'cid' = ${cid}`,
       ),
     )
     .orderBy(desc(ledgerEvents.seq))
@@ -86,7 +88,7 @@ export async function GET(request: Request, context: RouteContext<"/api/document
   const ledgerSha =
     typeof ledgerDocEvent?.payload?.sha256 === "string" ? ledgerDocEvent.payload.sha256 : null;
   const hashMatchesRecord = computedSha256 === document.sha256;
-  const hashMatchesLedger = ledgerSha ? computedSha256 === ledgerSha : true;
+  const hashMatchesLedger = ledgerSha !== null && computedSha256 === ledgerSha;
   const integrityVerified = hashMatchesRecord && hashMatchesLedger;
 
   const verifyOnly = new URL(request.url).searchParams.get("verify") === "1";

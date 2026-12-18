@@ -23,6 +23,7 @@ export function AuditorPortal({ loans, events }: AuditorPortalProps) {
   const [verifyResult, setVerifyResult] = useState<VerifyResult | null>(null);
   const [tamperSeq, setTamperSeq] = useState<number | null>(null);
   const [checking, setChecking] = useState(false);
+  const [error, setError] = useState("");
 
   const visibleEvents =
     selectedLoanId === "ALL" ? events : events.filter((e) => e.loanId === selectedLoanId);
@@ -30,11 +31,19 @@ export function AuditorPortal({ loans, events }: AuditorPortalProps) {
   async function verifyChain() {
     setChecking(true);
     setTamperSeq(null);
+    setError("");
+    setVerifyResult(null);
     try {
       const qs = selectedLoanId !== "ALL" ? `?loanId=${encodeURIComponent(selectedLoanId)}` : "";
       const res = await fetch(`/api/ledger/verify${qs}`);
       const data = await res.json();
-      setVerifyResult(data);
+      if (!res.ok) {
+        setError(data.error ?? "Could not verify the ledger.");
+      } else {
+        setVerifyResult(data);
+      }
+    } catch {
+      setError("Ledger verification failed because the request could not be completed.");
     } finally {
       setChecking(false);
     }
@@ -44,6 +53,8 @@ export function AuditorPortal({ loans, events }: AuditorPortalProps) {
     const target = visibleEvents[Math.min(1, visibleEvents.length - 1)];
     if (!target) return;
     setChecking(true);
+    setError("");
+    setVerifyResult(null);
     try {
       const res = await fetch("/api/ledger/verify", {
         method: "POST",
@@ -54,8 +65,14 @@ export function AuditorPortal({ loans, events }: AuditorPortalProps) {
         }),
       });
       const data = await res.json();
-      setTamperSeq(target.seq);
-      setVerifyResult(data);
+      if (!res.ok) {
+        setError(data.error ?? "Could not simulate ledger tampering.");
+      } else {
+        setTamperSeq(target.seq);
+        setVerifyResult(data);
+      }
+    } catch {
+      setError("Tamper simulation failed because the request could not be completed.");
     } finally {
       setChecking(false);
     }
@@ -72,6 +89,12 @@ export function AuditorPortal({ loans, events }: AuditorPortalProps) {
           <ShieldCheck size={14} /> Read-only
         </span>
       </div>
+
+      {error && (
+        <p className="auth-error mb-4" role="alert" aria-live="assertive">
+          {error}
+        </p>
+      )}
 
       <section
         className={

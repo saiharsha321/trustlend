@@ -1,104 +1,62 @@
-import { z } from "zod";
 import { hasSameOrigin, jsonError } from "@/lib/http";
-import {
-  createSignedSyntheticKyc,
-  verifyPdfDigitalSignature,
-  verifySignedKycDocument,
-  type SignedKycEnvelope,
-} from "@/lib/kyc/verifyDocumentSignature";
-
-const envelopeSchema = z.object({
-  docType: z.enum(["SYNTHETIC_E_AADHAAR", "SYNTHETIC_E_PAN"]),
-  issuer: z.string(),
-  syntheticNotice: z.string(),
-  payload: z.object({
-    holderName: z.string(),
-    syntheticId: z.string(),
-    issuedAt: z.string(),
-  }),
-  payloadHash: z.string(),
-  signatureAlg: z.literal("ECDSA-P256-SHA256"),
-  signature: z.string(),
-});
-
-export async function GET(request: Request) {
-  const url = new URL(request.url);
-  const docType = url.searchParams.get("docType") === "SYNTHETIC_E_PAN" ? "SYNTHETIC_E_PAN" : "SYNTHETIC_E_AADHAAR";
-  const holderName = url.searchParams.get("holderName")?.trim() || "Demo Borrower";
-  const envelope = createSignedSyntheticKyc(docType, holderName);
-
-  return new Response(JSON.stringify(envelope, null, 2), {
-    status: 200,
-    headers: {
-      "Content-Type": "application/json",
-      "Content-Disposition": `attachment; filename="${docType.toLowerCase()}.json"`,
-      "Cache-Control": "no-store",
-    },
-  });
-}
+import { consumeRateLimit, getClientAddress } from "@/lib/rate-limit";
+import { loadKycPdfTrustedRoots, verifySignedKycPdf } from "@/lib/kyc/verifySignedKycPdf";
 
 export async function POST(request: Request) {
   if (!hasSameOrigin(request)) return jsonError("Request origin could not be verified.", 403);
 
   const contentType = request.headers.get("content-type") ?? "";
-  if (contentType.includes("multipart/form-data")) {
-    let form: FormData;
-    try {
-      form = await request.formData();
-    } catch {
-      return jsonError("Upload a valid PDF or signed JSON file.", 400);
-    }
-    const file = form.get("file");
-    if (!(file instanceof File) || file.size < 1 || file.size > 4 * 1024 * 1024) {
-      return jsonError("Select a non-empty file (max 4 MB) to verify.", 400);
-    }
-
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
-    if (isPdf) {
-      const pdfResult = verifyPdfDigitalSignature(bytes);
-      return Response.json({
-        verification: {
-          valid: pdfResult.valid,
-          tampered: pdfResult.tampered,
-          computedHash: pdfResult.signedBytesSha256 ?? pdfResult.fileSha256,
-          fileSha256: pdfResult.fileSha256,
-          reason: pdfResult.reason,
-          docType: "PDF_SIGNATURE",
-        },
-      });
-    }
-
-    try {
-      const parsedJson = JSON.parse(Buffer.from(bytes).toString("utf8"));
-      const parsed = envelopeSchema.safeParse(parsedJson);
-      if (!parsed.success) {
-        return jsonError("JSON file is not a valid signed KYC envelope.", 400);
-      }
-      const verification = verifySignedKycDocument(parsed.data as SignedKycEnvelope);
-      return Response.json({
-        verification: {
-          ...verification,
-          docType: parsed.data.docType,
-        },
-      });
-    } catch {
-      return jsonError("Unsupported file. Upload a PDF or a signed synthetic KYC JSON file.", 400);
-    }
+  if (!contentType.includes("multipart/form-data")) {
+    return jsonError("Upload a signed synthetic identity PDF.", 400);
+  }
+  const contentLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > 4 * 1024 * 1024 + 64 * 1024) {
+    return jsonError("The PDF upload exceeds the 4 MB limit.", 413);
   }
 
-  let body: unknown;
+  const rateLimit = await consumeRateLimit("kyc-pdf-ip", getClientAddress(request), 15, 60 * 60);
+  if (!rateLimit.allowed) {
+    return Response.json({ error: "Too many PDF verification attempts. Please try again later." }, {
+      status: 429,
+      headers: { "Retry-After": String(rateLimit.retryAfterSeconds) },
+    });
+  }
+
+  let form: FormData;
   try {
-    body = await request.json();
+    form = await request.formData();
   } catch {
-    return jsonError("Invalid KYC request payload.", 400);
+    return jsonError("Upload a valid PDF file.", 400);
+  }
+  const file = form.get("file");
+  const fullName = form.get("fullName");
+  if (typeof fullName !== "string" || fullName.trim().length < 2 || fullName.trim().length > 120) {
+    return jsonError("Enter the account name before verifying the PDF.", 400);
+  }
+  if (!(file instanceof File) || file.size < 1 || file.size > 4 * 1024 * 1024) {
+    return jsonError("Select a non-empty PDF (maximum 4 MB).", 400);
+  }
+  if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+    return jsonError("Only PDF identity proofs are accepted.", 400);
   }
 
-  const parsed = z.object({ action: z.literal("verify"), envelope: envelopeSchema }).safeParse(body);
-  if (!parsed.success) {
-    return jsonError("Upload a file or provide a valid KYC envelope to verify.", 400);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (Buffer.from(bytes.subarray(0, 5)).toString("ascii") !== "%PDF-") {
+    return jsonError("The uploaded file is not a valid PDF.", 400);
   }
 
-  const verification = verifySignedKycDocument(parsed.data.envelope as SignedKycEnvelope);
-  return Response.json({ verification });
+  try {
+    const trustedRoots = loadKycPdfTrustedRoots();
+    const verification = await verifySignedKycPdf(bytes, fullName.trim(), trustedRoots);
+    return Response.json({ verification }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("KYC_PDF_TRUSTED_ROOTS")) {
+      return jsonError("The TrustLend demo PDF trust certificate is not configured.", 503);
+    }
+    if (error instanceof Error && error.message.includes("IDENTITY_SECRET")) {
+      return jsonError("The server-side identity signing secret is not configured.", 503);
+    }
+    console.error("KYC PDF verification failed:", error instanceof Error ? error.message : "unknown error");
+    return jsonError("This PDF could not be safely verified. Try a readable, unencrypted PDF with a supported digital signature.", 400);
+  }
 }

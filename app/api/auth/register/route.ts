@@ -5,6 +5,7 @@ import { createSession, createDid, issueIdentityCredential, portalPath } from "@
 import { getDb } from "@/lib/db";
 import { hasSameOrigin, isUniqueViolation, jsonError } from "@/lib/http";
 import { appendLedgerEvent } from "@/lib/ledger";
+import { verifyKycPdfAttestation } from "@/lib/kyc/verifySignedKycPdf";
 import { consumeRateLimit, getClientAddress } from "@/lib/rate-limit";
 import { users } from "@/db/schema";
 
@@ -14,13 +15,7 @@ const signupSchema = z.object({
   password: z.string().min(6, "Password must be at least 6 characters.").max(128),
   role: z.enum(["borrower", "lender"]),
   lenderInviteCode: z.string().max(200).optional(),
-  kycVerification: z
-    .object({
-      docType: z.enum(["SYNTHETIC_E_AADHAAR", "SYNTHETIC_E_PAN"]),
-      payloadHash: z.string().length(64),
-      signatureValid: z.literal(true),
-    })
-    .optional(),
+  kycPdfAttestation: z.string().min(1).max(4096).optional(),
 });
 
 export async function POST(request: Request) {
@@ -41,7 +36,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { fullName, email, password, role, lenderInviteCode, kycVerification } = parsed.data;
+    const { fullName, email, password, role, lenderInviteCode, kycPdfAttestation } = parsed.data;
     const rateLimit = await consumeRateLimit("signup-ip", getClientAddress(request), 10, 60 * 60);
     if (!rateLimit.allowed) {
       return Response.json({ error: "Too many signup attempts. Please try again later." }, {
@@ -55,6 +50,15 @@ export async function POST(request: Request) {
       const expected = Buffer.from(expectedCode ?? "");
       const validCode = expected.length > 0 && provided.length === expected.length && timingSafeEqual(provided, expected);
       if (!validCode) return jsonError("Lender accounts are invitation-only. Contact the platform team for access.", 403);
+    }
+    if (role !== "borrower" && kycPdfAttestation) {
+      return jsonError("PDF identity verification is only supported for borrower signup.", 400);
+    }
+    const verifiedKyc = kycPdfAttestation
+      ? await verifyKycPdfAttestation(kycPdfAttestation, fullName)
+      : null;
+    if (kycPdfAttestation && !verifiedKyc) {
+      return jsonError("The signed PDF verification has expired or does not match this account name. Verify the PDF again.", 400);
     }
     const did = createDid();
     const id = randomUUID();
@@ -79,9 +83,9 @@ export async function POST(request: Request) {
             userId: id,
             did,
             role,
-            kycVerified: Boolean(kycVerification),
-            kycDocType: kycVerification?.docType ?? null,
-            kycPayloadHash: kycVerification?.payloadHash ?? null,
+            kycVerified: Boolean(verifiedKyc),
+            kycDocType: verifiedKyc ? "TRUSTLEND_SYNTHETIC_IDENTITY_PDF" : null,
+            kycPayloadHash: verifiedKyc?.documentSha256 ?? null,
           },
         },
         tx,

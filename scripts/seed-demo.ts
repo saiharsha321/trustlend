@@ -35,18 +35,6 @@ const DEMO_USERS = [
     password: "DemoLender#2026",
     role: "lender" as const,
   },
-  {
-    fullName: "Vikram Rao (Demo Admin)",
-    email: "admin@demo.trustlend.local",
-    password: "DemoAdmin#2026",
-    role: "admin" as const,
-  },
-  {
-    fullName: "Maya Nair (Demo Auditor)",
-    email: "auditor@demo.trustlend.local",
-    password: "DemoAuditor#2026",
-    role: "auditor" as const,
-  },
 ];
 
 const DEMO_PRODUCTS = [

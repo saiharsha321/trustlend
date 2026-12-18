@@ -32,6 +32,7 @@ contract LoanLifecycle {
     address public immutable admin;
     mapping(address => bool) public isLender;
     mapping(uint256 => Loan) public loans;
+    mapping(uint256 => uint256[]) private principalSchedules;
     uint256 public nextLoanId = 1;
 
     event LoanApplied(uint256 indexed loanId, address indexed borrower, uint256 principal, uint16 tenureMonths);
@@ -58,10 +59,22 @@ contract LoanLifecycle {
         isLender[account] = allowed;
     }
 
-    function applyLoan(uint256 principal, uint256 emiAmount, uint16 tenureMonths) external returns (uint256 loanId) {
+    function applyLoan(
+        uint256 principal,
+        uint256 emiAmount,
+        uint16 tenureMonths,
+        uint256[] calldata principalSchedule
+    ) external returns (uint256 loanId) {
         require(principal > 0, "ERR_ZERO_PRINCIPAL");
         require(emiAmount > 0, "ERR_ZERO_EMI");
         require(tenureMonths > 0, "ERR_ZERO_TENURE");
+        require(principalSchedule.length == tenureMonths, "ERR_INVALID_SCHEDULE_LENGTH");
+        uint256 principalSum;
+        for (uint256 i = 0; i < principalSchedule.length; i++) {
+            require(principalSchedule[i] > 0, "ERR_ZERO_SCHEDULED_PRINCIPAL");
+            principalSum += principalSchedule[i];
+        }
+        require(principalSum == principal, "ERR_SCHEDULE_PRINCIPAL_MISMATCH");
 
         loanId = nextLoanId++;
         loans[loanId] = Loan({
@@ -75,8 +88,14 @@ contract LoanLifecycle {
             status: Status.APPLIED,
             decisionReason: ""
         });
+        principalSchedules[loanId] = principalSchedule;
 
         emit LoanApplied(loanId, msg.sender, principal, tenureMonths);
+    }
+
+    function scheduledPrincipal(uint256 loanId, uint16 installment) external view returns (uint256) {
+        require(installment < principalSchedules[loanId].length, "ERR_INSTALLMENT_NOT_FOUND");
+        return principalSchedules[loanId][installment];
     }
 
     function decide(uint256 loanId, bool approved, string calldata reason) external onlyLender {
@@ -113,13 +132,14 @@ contract LoanLifecycle {
         require(loan.status == Status.DISBURSED || loan.status == Status.REPAYING, "ERR_INVALID_STATE");
         require(amount > 0, "ERR_ZERO_OR_NEGATIVE_AMOUNT");
         require(amount == loan.emiAmount, "ERR_INSTALLMENT_MISMATCH");
+        require(loan.paidInstallments < loan.tenureMonths, "ERR_TENURE_COMPLETE");
+        require(principalPart == principalSchedules[loanId][loan.paidInstallments], "ERR_INVALID_PRINCIPAL_PART");
         require(principalPart <= loan.outstandingPrincipal, "ERR_OVERPAYMENT");
 
         loan.outstandingPrincipal -= principalPart;
         loan.paidInstallments += 1;
 
-        if (loan.outstandingPrincipal == 0 || loan.paidInstallments >= loan.tenureMonths) {
-            loan.outstandingPrincipal = 0;
+        if (loan.outstandingPrincipal == 0 && loan.paidInstallments == loan.tenureMonths) {
             loan.status = Status.CLOSED;
             emit RepaymentRecorded(loanId, msg.sender, amount, 0);
             emit LoanClosed(loanId);

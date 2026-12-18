@@ -597,7 +597,7 @@ export function BorrowerPortal({
                             <FileText size={15} />
                             <strong>{doc.fileName}</strong>
                             <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">
-                              {doc.storageBackend === "ipfs-pinata" ? "IPFS via Pinata" : "IPFS-equivalent test store"}
+                              {doc.storageBackend === "ipfs-pinata" ? "IPFS via Pinata" : "Centralized CIDv1 test store"}
                             </span>
                             <code className="text-slate-500">{doc.cid.slice(0, 18)}…</code>
                           </div>

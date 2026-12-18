@@ -72,15 +72,21 @@ export async function POST(request: Request) {
   }
 
   const safeName = candidate.name.replace(/[^\w.-]/g, "_").slice(0, 180) || "loan-document";
-  const stored = await storeDocumentBytes({
-    loanId: loanId?.success ? loanId.data : null,
-    uploadedBy: session.user.id,
-    actorRole: session.user.role,
-    kind,
-    fileName: safeName,
-    mediaType: candidate.type,
-    bytes,
-  });
+  let stored: Awaited<ReturnType<typeof storeDocumentBytes>>;
+  try {
+    stored = await storeDocumentBytes({
+      loanId: loanId?.success ? loanId.data : null,
+      uploadedBy: session.user.id,
+      actorRole: session.user.role,
+      kind,
+      fileName: safeName,
+      mediaType: candidate.type,
+      bytes,
+    });
+  } catch (error) {
+    console.error("Document storage failed:", error instanceof Error ? error.message : "unknown error");
+    return jsonError("Document storage failed. Check the storage configuration and try again.", 502);
+  }
 
   return Response.json(
     {
@@ -89,7 +95,7 @@ export async function POST(request: Request) {
       storageBackend: stored.storageBackend,
       gatewayUrl: stored.gatewayUrl,
       fileName: safeName,
-      storage: stored.storageBackend === "ipfs-pinata" ? "IPFS via Pinata" : "IPFS-equivalent local CAS",
+      storage: stored.storageBackend === "ipfs-pinata" ? "IPFS via Pinata" : "Centralized PostgreSQL CIDv1 test store",
     },
     { status: 201 },
   );

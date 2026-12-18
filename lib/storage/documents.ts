@@ -20,11 +20,11 @@ export async function storeDocumentBytes(params: {
   executor?: LedgerExecutor;
 }) {
   const sha256 = sha256Bytes(params.bytes);
-  let cid: string | null = null;
+  let cid = "";
   let storageBackend: StorageBackend = "local-cas";
   let gatewayUrl: string | null = null;
 
-  try {
+  if (process.env.PINATA_JWT) {
     const pinata = getPinataConfig();
     const upload = new FormData();
     upload.append("file", new Blob([Buffer.from(params.bytes)], { type: params.mediaType }), params.fileName);
@@ -43,76 +43,81 @@ export async function storeDocumentBytes(params: {
       signal: AbortSignal.timeout(15_000),
       cache: "no-store",
     });
-    if (response.ok) {
-      const payload: unknown = await response.json();
-      const parsed = z.object({ IpfsHash: z.string().min(10).max(200) }).safeParse(payload);
-      if (parsed.success) {
-        cid = parsed.data.IpfsHash;
-        storageBackend = "ipfs-pinata";
-        gatewayUrl = `${pinata.gateway}/${encodeURIComponent(cid)}`;
-      }
+    if (!response.ok) {
+      throw new Error(`Pinata upload failed with HTTP ${response.status}.`);
     }
-  } catch {
-    // Fall back cleanly to local content-addressed storage
+    const payload: unknown = await response.json();
+    const parsed = z.object({ IpfsHash: z.string().min(10).max(200) }).safeParse(payload);
+    if (!parsed.success) {
+      throw new Error("Pinata returned an invalid IPFS content identifier.");
+    }
+    cid = parsed.data.IpfsHash;
+    storageBackend = "ipfs-pinata";
+    gatewayUrl = `${pinata.gateway}/${encodeURIComponent(cid)}`;
   }
-
-  const db = params.executor ?? getDb();
 
   if (!cid) {
     cid = await computeCidV1(params.bytes);
     storageBackend = "local-cas";
-    await db
-      .insert(casBlobs)
-      .values({
-        cid,
-        sha256,
-        contentBase64: Buffer.from(params.bytes).toString("base64"),
-        sizeBytes: params.bytes.byteLength,
-      })
-      .onConflictDoNothing({ target: casBlobs.cid });
   }
 
-  const [doc] = await db
-    .insert(loanDocuments)
-    .values({
-      loanId: params.loanId,
-      uploadedBy: params.uploadedBy,
-      kind: params.kind,
+  const save = async (tx: LedgerExecutor) => {
+    if (storageBackend === "local-cas") {
+      await tx
+        .insert(casBlobs)
+        .values({
+          cid,
+          sha256,
+          contentBase64: Buffer.from(params.bytes).toString("base64"),
+          sizeBytes: params.bytes.byteLength,
+        })
+        .onConflictDoNothing({ target: casBlobs.cid });
+    }
+
+    const [doc] = await tx
+      .insert(loanDocuments)
+      .values({
+        loanId: params.loanId,
+        uploadedBy: params.uploadedBy,
+        kind: params.kind,
+        cid,
+        sha256,
+        storageBackend,
+        fileName: params.fileName,
+        mediaType: params.mediaType,
+        sizeBytes: params.bytes.byteLength,
+      })
+      .returning();
+
+    await appendLedgerEvent(
+      {
+        loanId: params.loanId,
+        eventType: "DOCUMENT_STORED",
+        actorId: params.uploadedBy,
+        actorRole: params.actorRole,
+        payload: {
+          loanId: params.loanId,
+          documentId: doc.id,
+          cid,
+          sha256,
+          kind: params.kind,
+          storageBackend,
+          fileName: params.fileName,
+        },
+      },
+      tx,
+    );
+
+    return {
+      document: doc,
       cid,
       sha256,
       storageBackend,
-      fileName: params.fileName,
-      mediaType: params.mediaType,
-      sizeBytes: params.bytes.byteLength,
-    })
-    .returning();
-
-  await appendLedgerEvent(
-    {
-      loanId: params.loanId,
-      eventType: "DOCUMENT_STORED",
-      actorId: params.uploadedBy,
-      actorRole: params.actorRole,
-      payload: {
-        loanId: params.loanId,
-        documentId: doc.id,
-        cid,
-        sha256,
-        kind: params.kind,
-        storageBackend,
-        fileName: params.fileName,
-      },
-    },
-    db,
-  );
-
-  return {
-    document: doc,
-    cid,
-    sha256,
-    storageBackend,
-    gatewayUrl,
+      gatewayUrl,
+    };
   };
+
+  return params.executor ? save(params.executor) : getDb().transaction(save);
 }
 
 export function generateLoanAgreementBytes(params: {
