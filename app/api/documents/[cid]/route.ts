@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { casBlobs, ledgerEvents, loanDocuments, loans } from "@/db/schema";
 import { getCurrentSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -74,7 +74,12 @@ export async function GET(request: Request, context: RouteContext<"/api/document
   const [ledgerDocEvent] = await db
     .select({ payload: ledgerEvents.payload })
     .from(ledgerEvents)
-    .where(and(eq(ledgerEvents.eventType, "DOCUMENT_STORED"), eq(ledgerEvents.loanId, document.loanId ?? "")))
+    .where(
+      and(
+        eq(ledgerEvents.eventType, "DOCUMENT_STORED"),
+        document.loanId ? eq(ledgerEvents.loanId, document.loanId) : isNull(ledgerEvents.loanId),
+      ),
+    )
     .orderBy(desc(ledgerEvents.seq))
     .limit(1);
 
