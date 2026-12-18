@@ -1,0 +1,72 @@
+import { hash } from "bcryptjs";
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+import { createSession, createDid, issueIdentityCredential, portalPath } from "@/lib/auth";
+import { getDb } from "@/lib/db";
+import { hasSameOrigin, isUniqueViolation, jsonError } from "@/lib/http";
+import { consumeRateLimit, getClientAddress } from "@/lib/rate-limit";
+import { users } from "@/db/schema";
+
+const signupSchema = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  email: z.string().trim().email().max(320).transform((value) => value.toLowerCase()),
+  password: z.string().min(12).max(128),
+  role: z.enum(["borrower", "lender"]),
+  lenderInviteCode: z.string().max(200).optional(),
+});
+
+export async function POST(request: Request) {
+  if (!hasSameOrigin(request)) return jsonError("Request origin could not be verified.", 403);
+
+  let input: unknown;
+  try {
+    input = await request.json();
+  } catch {
+    return jsonError("Please submit valid account details.", 400);
+  }
+  const parsed = signupSchema.safeParse(input);
+  if (!parsed.success) return jsonError("Enter a name, valid email, password of at least 12 characters, and account type.", 400);
+
+  try {
+    const { fullName, email, password, role, lenderInviteCode } = parsed.data;
+    const rateLimit = await consumeRateLimit("signup-ip", getClientAddress(request), 10, 60 * 60);
+    if (!rateLimit.allowed) {
+      return Response.json({ error: "Too many signup attempts. Please try again later." }, {
+        status: 429,
+        headers: { "Retry-After": String(rateLimit.retryAfterSeconds) },
+      });
+    }
+    if (role === "lender") {
+      const expectedCode = process.env.LENDER_SIGNUP_CODE;
+      const provided = Buffer.from(lenderInviteCode ?? "");
+      const expected = Buffer.from(expectedCode ?? "");
+      const validCode = expected.length > 0 && provided.length === expected.length && timingSafeEqual(provided, expected);
+      if (!validCode) return jsonError("Lender accounts are invitation-only. Contact the platform team for access.", 403);
+    }
+    const did = createDid();
+    const id = randomUUID();
+    const credential = await issueIdentityCredential({ id, fullName, role, did });
+    const passwordHash = await hash(password, 12);
+    await getDb().insert(users).values({
+      id,
+      fullName,
+      email,
+      passwordHash,
+      role,
+      did,
+      identityCredential: credential,
+    });
+    try {
+      await createSession(id);
+    } catch {
+      console.error("New account session could not be created.");
+      return jsonError("Your account was created, but sign-in could not start. Please sign in with your new credentials.", 503);
+    }
+
+    return Response.json({ redirectTo: portalPath(role) }, { status: 201 });
+  } catch (error) {
+    if (isUniqueViolation(error)) return jsonError("An account with this email already exists. Try signing in instead.", 409);
+    console.error("Registration service unavailable.");
+    return jsonError("Account setup is temporarily unavailable. Check the server configuration and try again.", 503);
+  }
+}
