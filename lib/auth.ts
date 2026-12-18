@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, eq, gt } from "drizzle-orm";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { SignJWT } from "jose";
 import { getDb } from "@/lib/db";
 import { getIdentitySecret } from "@/lib/env";
@@ -43,6 +43,13 @@ export async function issueIdentityCredential(user: Pick<SafeUser, "id" | "fullN
     .sign(secret);
 }
 
+async function isHttpsRequest() {
+  const h = await headers();
+  const proto = h.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  if (proto) return proto === "https";
+  return false;
+}
+
 export async function createSession(userId: string) {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000);
@@ -53,9 +60,10 @@ export async function createSession(userId: string) {
   });
 
   const cookieStore = await cookies();
+  const secure = await isHttpsRequest();
   cookieStore.set(SESSION_COOKIE, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure,
     sameSite: "lax",
     path: "/",
     expires: expiresAt,
@@ -88,9 +96,10 @@ export async function getCurrentSession() {
 export async function revokeCurrentSession() {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
+  const secure = await isHttpsRequest();
   cookieStore.set(SESSION_COOKIE, "", {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure,
     sameSite: "lax",
     path: "/",
     maxAge: 0,
